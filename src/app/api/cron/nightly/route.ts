@@ -10,8 +10,14 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 function authorised(req: NextRequest): boolean {
+  let secret: string;
+  try {
+    secret = cronEnv().CRON_SECRET;
+  } catch {
+    return false; // not configured: refuse, without saying why
+  }
   const given = req.headers.get("authorization") ?? "";
-  const expected = `Bearer ${cronEnv().CRON_SECRET}`;
+  const expected = `Bearer ${secret}`;
   const a = createHash("sha256").update(given).digest();
   const b = createHash("sha256").update(expected).digest();
   return timingSafeEqual(a, b);
@@ -36,7 +42,8 @@ export async function GET(req: NextRequest) {
     console.info("[cron] backup written", result);
     return NextResponse.json({ ok: true, ...result });
   } catch (err) {
+    // Details go to the logs only; the caller learns nothing about the setup.
     console.error("[cron] backup failed", err);
-    return NextResponse.json({ ok: false, error: err instanceof Error ? err.message : "backup failed" }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "backup failed — see function logs" }, { status: 500 });
   }
 }
