@@ -1,0 +1,180 @@
+import type { Customer, Invoice, Package, Payment } from "@/lib/schema";
+import { addDays, daysBetween, monthOf, type IsoDate } from "@/lib/time";
+
+/**
+ * Everything derived lives here and is computed from the snapshot. Nothing in
+ * this file is ever written to the sheet.
+ */
+
+/** expires_on − today. null when the customer has never been activated. */
+export function daysLeft(expiresOn: string, today: IsoDate): number | null {
+  if (!expiresOn) return null;
+  return daysBetween(today, expiresOn);
+}
+
+/** The renewal rule (brief §6). Paying early never costs the customer days. */
+export function nextPeriod(expiresOn: string, today: IsoDate, durationDays: number): { from: IsoDate; to: IsoDate } {
+  const left = daysLeft(expiresOn, today);
+  const from = left !== null && left > 0 ? expiresOn : today;
+  return { from, to: addDays(from, durationDays) };
+}
+
+export const CHIPS = ["all", "active", "d1", "d2", "d3", "w1", "expired", "unpaid", "inactive"] as const;
+export type Chip = (typeof CHIPS)[number];
+
+export const CHIP_LABELS: Record<Chip, string> = {
+  all: "All",
+  active: "Active",
+  d1: "Expiring ≤ 1 day",
+  d2: "Expiring ≤ 2 days",
+  d3: "Expiring ≤ 3 days",
+  w1: "Expiring ≤ 1 week",
+  expired: "Expired",
+  unpaid: "Unpaid bill",
+  inactive: "Suspended / cancelled",
+};
+
+export interface ChipSubject {
+  days_left: number | null;
+  bill_status: string;
+  account_status: string;
+}
+
+/** Cumulative buckets: "≤ 3 days" includes everyone in "≤ 1 day". */
+export function inChip(chip: Chip, c: ChipSubject): boolean {
+  const live = c.account_status === "active";
+  const d = c.days_left;
+  switch (chip) {
+    case "all":
+      return true;
+    case "inactive":
+      return !live;
+    case "unpaid":
+      return c.account_status !== "cancelled" && c.bill_status !== "paid";
+    case "expired":
+      return live && (d === null || d < 0);
+    case "active":
+      return live && d !== null && d > 7;
+    case "d1":
+      return live && d !== null && d >= 0 && d <= 1;
+    case "d2":
+      return live && d !== null && d >= 0 && d <= 2;
+    case "d3":
+      return live && d !== null && d >= 0 && d <= 3;
+    case "w1":
+      return live && d !== null && d >= 0 && d <= 7;
+  }
+}
+
+export function chipCounts(rows: ChipSubject[]): Record<Chip, number> {
+  const counts = Object.fromEntries(CHIPS.map((c) => [c, 0])) as Record<Chip, number>;
+  for (const r of rows) for (const chip of CHIPS) if (inChip(chip, r)) counts[chip]++;
+  return counts;
+}
+
+/** Has service today (not expired, account active). */
+export function isLive(c: Pick<Customer, "account_status" | "expires_on">, today: IsoDate): boolean {
+  const d = daysLeft(c.expires_on, today);
+  return c.account_status === "active" && d !== null && d >= 0;
+}
+
+export function expiryLabel(d: number | null): string {
+  if (d === null) return "Never activated";
+  if (d < 0) return `Expired ${-d} day${d === -1 ? "" : "s"} ago`;
+  if (d === 0) return "Expires today";
+  if (d === 1) return "Expires tomorrow";
+  return `${d} days left`;
+}
+
+export interface PackageStats {
+  profit: number;
+  margin: number | null;
+  activeCount: number;
+  monthlyProfit: number;
+  monthlyRevenue: number;
+  monthlyCost: number;
+}
+
+/** Normalise a package's price to a 30-day month. */
+const perMonth = (amount: number, durationDays: number) => (durationDays > 0 ? (amount * 30) / durationDays : 0);
+
+export function packageStats(pkg: Package, customers: Customer[], today: IsoDate): PackageStats {
+  const profit = pkg.sell_price - pkg.base_price;
+  const activeCount = customers.filter((c) => c.package_id === pkg.package_id && isLive(c, today)).length;
+  return {
+    profit,
+    margin: pkg.sell_price > 0 ? profit / pkg.sell_price : null,
+    activeCount,
+    monthlyProfit: Math.round(activeCount * perMonth(profit, pkg.duration_days)),
+    monthlyRevenue: Math.round(activeCount * perMonth(pkg.sell_price, pkg.duration_days)),
+    monthlyCost: Math.round(activeCount * perMonth(pkg.base_price, pkg.duration_days)),
+  };
+}
+
+export interface DashboardStats {
+  activeCustomers: number;
+  expiringThisWeek: number;
+  expired: number;
+  unpaidBills: number;
+  mrr: number;
+  monthlyCost: number;
+  monthlyProfit: number;
+  collectedThisMonth: number;
+  profitBookedThisMonth: number;
+}
+
+export function dashboardStats(
+  data: { customers: Customer[]; packages: Package[]; payments: Payment[]; invoices: Invoice[] },
+  today: IsoDate,
+): DashboardStats {
+  const subjects = data.customers.map((c) => ({ ...c, days_left: daysLeft(c.expires_on, today) }));
+  const counts = chipCounts(subjects);
+  let mrr = 0;
+  let cost = 0;
+  let profit = 0;
+  for (const p of data.packages) {
+    const s = packageStats(p, data.customers, today);
+    mrr += s.monthlyRevenue;
+    cost += s.monthlyCost;
+    profit += s.monthlyProfit;
+  }
+  const month = monthOf(today);
+  const thisMonth = data.payments.filter((p) => monthOf(p.paid_on || "0000-00") === month);
+  return {
+    activeCustomers: data.customers.filter((c) => isLive(c, today)).length,
+    expiringThisWeek: counts.w1,
+    expired: counts.expired,
+    unpaidBills: data.invoices.filter((i) => i.status === "unpaid").length,
+    mrr,
+    monthlyCost: cost,
+    monthlyProfit: profit,
+    collectedThisMonth: thisMonth.reduce((s, p) => s + p.amount, 0),
+    profitBookedThisMonth: thisMonth.reduce((s, p) => s + p.profit_at_payment, 0),
+  };
+}
+
+export interface AttentionItem {
+  customerId: string;
+  name: string;
+  reason: string;
+  severity: "high" | "medium";
+  sort: number;
+}
+
+export function needsAttention(customers: Customer[], invoices: Invoice[], today: IsoDate): AttentionItem[] {
+  const items: AttentionItem[] = [];
+  const openByCustomer = new Map(invoices.filter((i) => i.status === "unpaid").map((i) => [i.customer_id, i]));
+  for (const c of customers) {
+    if (c.account_status !== "active") continue;
+    const d = daysLeft(c.expires_on, today);
+    const open = openByCustomer.get(c.customer_id);
+    if (open && open.due_on && open.due_on < today) {
+      items.push({ customerId: c.customer_id, name: c.name, reason: `Bill ${open.invoice_no} overdue since ${open.due_on}`, severity: "high", sort: 0 });
+    } else if (d !== null && d < 0 && d >= -14) {
+      items.push({ customerId: c.customer_id, name: c.name, reason: expiryLabel(d), severity: "high", sort: 1 });
+    } else if (d !== null && d >= 0 && d <= 3 && !open) {
+      items.push({ customerId: c.customer_id, name: c.name, reason: `${expiryLabel(d)} — no bill sent`, severity: "medium", sort: 2 + d });
+    }
+  }
+  return items.sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
+}

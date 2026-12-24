@@ -1,0 +1,6 @@
+# Keep LF everywhere: CI and Vercel run on Linux.
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.pdf binary
+*.ttb binary

@@ -1,0 +1,62 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import type { ActionResult } from "@/lib/server/run";
+import { FormError, Modal } from "./Modal";
+import { useAction } from "./hooks";
+
+/** A destructive-ish action (void, reverse, rollback) that needs a written reason. */
+export function ReasonButton<R>({
+  action,
+  payload,
+  label,
+  title,
+  description,
+  confirmLabel,
+  className = "btn-secondary btn-sm",
+}: {
+  action: (rid: string, input: Record<string, unknown>) => Promise<ActionResult<R>>;
+  payload: Record<string, unknown>;
+  label: string;
+  title: string;
+  description?: string;
+  confirmLabel?: string;
+  className?: string;
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const { run, pending, error } = useAction(action);
+  return (
+    <>
+      <button type="button" className={className} onClick={() => setOpen(true)}>
+        {label}
+      </button>
+      <Modal open={open} onClose={() => setOpen(false)} title={title}>
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const reason = String(new FormData(e.currentTarget).get("reason") ?? "");
+            run({ ...payload, reason }, () => {
+              setOpen(false);
+              router.refresh();
+            });
+          }}
+        >
+          <FormError error={error} />
+          {description && <p className="text-sm text-slate-600">{description}</p>}
+          <div>
+            <label className="label" htmlFor="reason">
+              Reason
+            </label>
+            <input id="reason" name="reason" className="input" required minLength={3} maxLength={500} autoFocus />
+          </div>
+          <button className="btn-danger w-full" disabled={pending}>
+            {pending ? "Saving…" : (confirmLabel ?? label)}
+          </button>
+        </form>
+      </Modal>
+    </>
+  );
+}

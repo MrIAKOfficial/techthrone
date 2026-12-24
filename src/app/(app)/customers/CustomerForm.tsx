@@ -1,0 +1,119 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { createCustomerAction, updateCustomerAction } from "@/app/actions";
+import { FormError } from "@/components/Modal";
+import { formToObject, useAction } from "@/components/hooks";
+import { CONNECTION_TYPES, type Customer } from "@/lib/schema";
+
+export interface PackageOption {
+  package_id: string;
+  package_name: string;
+  sell_price: number;
+  is_active: boolean;
+}
+
+export function CustomerForm({ customer, packages, isOwner }: { customer?: Customer; packages: PackageOption[]; isOwner: boolean }) {
+  const router = useRouter();
+  const create = useAction(createCustomerAction);
+  const update = useAction(updateCustomerAction);
+  const { pending, error } = customer ? update : create;
+  const options = packages.filter((p) => p.is_active || p.package_id === customer?.package_id);
+
+  return (
+    <form
+      className="card space-y-4 p-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const v = formToObject(e.currentTarget);
+        if (customer) {
+          update.run({ ...v, customer_id: customer.customer_id }, () => router.refresh());
+        } else {
+          create.run(v, (r) => router.push(`/customers/${encodeURIComponent(r.customer.customer_id)}`));
+        }
+      }}
+    >
+      <FormError error={error} />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Full name" name="name" defaultValue={customer?.name} required maxLength={100} />
+        <Field label="WhatsApp" name="whatsapp" defaultValue={customer?.whatsapp} required inputMode="tel" placeholder="03001234567" />
+        <Field label="Email (optional)" name="email" type="email" defaultValue={customer?.email} />
+        <Field label="Area" name="area" defaultValue={customer?.area} maxLength={80} />
+      </div>
+      <Field label="Address" name="address" defaultValue={customer?.address} maxLength={300} />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label className="label" htmlFor="package_id">
+            Package
+          </label>
+          <select id="package_id" name="package_id" className="input" defaultValue={customer?.package_id ?? options[0]?.package_id} required>
+            {options.map((p) => (
+              <option key={p.package_id} value={p.package_id}>
+                {p.package_name} — Rs {p.sell_price.toLocaleString()}
+                {!p.is_active ? " (retired)" : ""}
+              </option>
+            ))}
+          </select>
+          {options.length === 0 && <p className="mt-1 text-xs text-red-600">Add a package first.</p>}
+        </div>
+        <div>
+          <label className="label" htmlFor="connection_type">
+            Connection type
+          </label>
+          <select id="connection_type" name="connection_type" className="input" defaultValue={customer?.connection_type ?? ""}>
+            <option value="">—</option>
+            {CONNECTION_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {!customer && (
+        <details className="rounded-lg border border-slate-200 p-3">
+          <summary className="cursor-pointer text-sm font-medium text-slate-700">Already connected? Set the current paid term</summary>
+          <p className="mt-2 mb-3 text-xs text-slate-500">For customers moving over from a paper register. Leave blank for a new connection — recording the first payment activates it.</p>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="Joined on" name="joined_on" type="date" />
+            <Field label="Activated on" name="activated_on" type="date" />
+            <Field label="Expires on" name="expires_on" type="date" />
+          </div>
+        </details>
+      )}
+
+      {customer && isOwner && (
+        <details className="rounded-lg border border-amber-200 bg-amber-50/50 p-3">
+          <summary className="cursor-pointer text-sm font-medium text-amber-900">Correct expiry date (owner only)</summary>
+          <p className="mt-2 mb-3 text-xs text-amber-900/80">Normally only a payment moves the expiry. Use this to fix a mistake; it is audited with your reason.</p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="New expiry date" name="expires_on" type="date" />
+            <Field label="Reason" name="reason" maxLength={500} />
+          </div>
+        </details>
+      )}
+
+      <div>
+        <label className="label" htmlFor="notes">
+          Notes
+        </label>
+        <textarea id="notes" name="notes" className="input" rows={2} defaultValue={customer?.notes} maxLength={500} />
+      </div>
+      <button className="btn-primary w-full sm:w-auto" disabled={pending}>
+        {pending ? "Saving…" : customer ? "Save changes" : "Add customer"}
+      </button>
+    </form>
+  );
+}
+
+function Field({ label, name, ...rest }: { label: string; name: string } & React.InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <div>
+      <label className="label" htmlFor={name}>
+        {label}
+      </label>
+      <input id={name} name={name} className="input" {...rest} />
+    </div>
+  );
+}

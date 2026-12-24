@@ -1,0 +1,36 @@
+"use client";
+
+import { useState } from "react";
+import { PaymentDialog, SendBillDialog, StatusDialog, type DialogCustomer } from "../dialogs";
+
+export function CustomerActions({ customer, today, remindUrl, perms }: { customer: DialogCustomer; today: string; remindUrl: string; perms: { bill: boolean; pay: boolean; write: boolean } }) {
+  const [open, setOpen] = useState<"bill" | "pay" | "status" | null>(null);
+  const live = customer.account_status !== "cancelled";
+  return (
+    <div className="flex flex-wrap gap-2">
+      {perms.bill && live && (
+        <button className="btn-primary" onClick={() => setOpen("bill")}>
+          Send bill
+        </button>
+      )}
+      {remindUrl && (
+        <a className="btn-whatsapp" href={remindUrl} target="_blank" rel="noopener noreferrer">
+          Remind
+        </a>
+      )}
+      {perms.pay && live && (
+        <button className="btn-secondary" onClick={() => setOpen("pay")}>
+          Record payment
+        </button>
+      )}
+      {perms.write && (
+        <button className="btn-secondary" onClick={() => setOpen("status")}>
+          {customer.account_status === "active" ? "Suspend" : "Change status"}
+        </button>
+      )}
+      {open === "bill" && <SendBillDialog customer={customer} today={today} onClose={() => setOpen(null)} />}
+      {open === "pay" && <PaymentDialog customer={customer} today={today} onClose={() => setOpen(null)} />}
+      {open === "status" && <StatusDialog customer={customer} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}
