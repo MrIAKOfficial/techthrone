@@ -59,7 +59,7 @@ export function SettingsForm({ fields }: { fields: Field[] }) {
 
   return (
     <form
-      className="space-y-5 pb-20 sm:pb-0"
+      className="max-w-5xl space-y-5 pb-20 sm:pb-0"
       onSubmit={(e) => {
         e.preventDefault();
         setSaved(null);
@@ -79,7 +79,7 @@ export function SettingsForm({ fields }: { fields: Field[] }) {
         <ul className="space-y-3">
           {accounts.map((a, i) => (
             <li key={i} className="rounded-xl border border-slate-200 p-3">
-              <div className="grid gap-2 sm:grid-cols-3">
+              <div className="grid gap-2 sm:grid-cols-[1fr_1fr_1.2fr]">
                 <input className="input" placeholder="Easypaisa / bank name" aria-label="Wallet or bank" value={a.name} maxLength={40} onChange={(e) => setAccount(i, { name: e.target.value })} />
                 <input className="input" placeholder="Account holder" aria-label="Account holder" value={a.holder} maxLength={60} onChange={(e) => setAccount(i, { holder: e.target.value })} />
                 <input className="input font-mono" placeholder="Account number" aria-label="Account number" inputMode="numeric" value={a.number} maxLength={40} onChange={(e) => setAccount(i, { number: e.target.value })} />
@@ -116,12 +116,12 @@ export function SettingsForm({ fields }: { fields: Field[] }) {
 
 function Section({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
-    <section className="card space-y-4 p-4 sm:p-5">
-      <div>
+    <section className="card p-4 sm:p-6 lg:grid lg:grid-cols-[14rem_1fr] lg:gap-8">
+      <div className="mb-4 lg:mb-0">
         <h2 className="text-base font-bold">{title}</h2>
-        {hint && <p className="text-sm text-slate-500">{hint}</p>}
+        {hint && <p className="mt-1 text-sm text-slate-500">{hint}</p>}
       </div>
-      {children}
+      <div className="min-w-0 space-y-4">{children}</div>
     </section>
   );
 }

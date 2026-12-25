@@ -17,7 +17,7 @@ import { settingsOf } from "@/lib/snapshot";
 import { formatDate, todayIn } from "@/lib/time";
 import { BarList, TrendChart } from "@/components/charts";
 import { Card, change, Notice, PageHeader, Stat } from "@/components/ui";
-import { DashboardFilters } from "./DashboardFilters";
+import { ListFilters } from "@/components/ListFilters";
 import { ReminderSetup } from "./ReminderSetup";
 
 export default async function Dashboard({
@@ -204,34 +204,55 @@ export default async function Dashboard({
             </h2>
             <span className="text-sm text-slate-500">{a.rangeLabel}</span>
           </div>
-          <DashboardFilters
-            current={{
-              preset: f.preset,
-              from: f.from,
-              to: f.to,
-              pkg: f.package_id,
-              area: f.area,
-              method: f.method,
-              cat: f.category,
-              parent: f.includeParent,
-            }}
-            options={{
-              packages: data.packages.map((p) => ({
-                id: p.package_id,
-                name: p.package_name,
-              })),
-              areas: [
-                ...new Set(data.customers.map((c) => c.area).filter(Boolean)),
-              ].sort(),
-              methods: PAYMENT_METHODS.map((m) => ({
-                id: m,
-                name: METHOD_LABELS[m] ?? m,
-              })),
-              categories: EXPENSE_CATEGORIES.map((c) => ({
-                id: c,
-                name: c.replace("_", " ").replace(/^./, (x) => x.toUpperCase()),
-              })),
-            }}
+          <ListFilters
+            range={{ preset: f.preset, from: f.from, to: f.to }}
+            selects={[
+              {
+                param: "pkg",
+                label: "Package",
+                all: "All packages",
+                value: f.package_id,
+                options: data.packages.map((p) => [
+                  p.package_id,
+                  p.package_name,
+                ]),
+              },
+              {
+                param: "area",
+                label: "Area",
+                all: "All areas",
+                value: f.area,
+                options: [
+                  ...new Set(data.customers.map((c) => c.area).filter(Boolean)),
+                ]
+                  .sort()
+                  .map((x) => [x, x]),
+              },
+              {
+                param: "method",
+                label: "Payment method",
+                all: "All methods",
+                value: f.method,
+                options: PAYMENT_METHODS.map((m) => [m, METHOD_LABELS[m] ?? m]),
+              },
+              {
+                param: "cat",
+                label: "Expense type",
+                all: "All expenses",
+                value: f.category,
+                options: EXPENSE_CATEGORIES.map((c) => [
+                  c,
+                  c.replace("_", " ").replace(/^./, (x) => x.toUpperCase()),
+                ]),
+              },
+            ]}
+            toggles={[
+              {
+                param: "parent",
+                label: "Count parent-company bills as expenses",
+                checked: f.includeParent,
+              },
+            ]}
           />
 
           {a.expensesFiltered === "none" && (
@@ -263,7 +284,7 @@ export default async function Dashboard({
               label="Collected"
               value={money(a.totals.collected)}
               hint={`${a.totals.payments} payment${a.totals.payments === 1 ? "" : "s"} · ${a.customersPaid} customer${a.customersPaid === 1 ? "" : "s"}`}
-              href={`/payments?month=${f.to.slice(0, 7)}`}
+              href={`/payments?${new URLSearchParams(Object.entries({ range: f.preset, from: f.preset === "custom" ? f.from : "", to: f.preset === "custom" ? f.to : "", pkg: f.package_id, area: f.area, method: f.method }).filter(([, v]) => v)).toString()}`}
               delta={{
                 change: change(a.totals.collected, prev?.collected),
                 good: "up",
