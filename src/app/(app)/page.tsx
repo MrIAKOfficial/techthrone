@@ -18,6 +18,7 @@ import { formatDate, todayIn } from "@/lib/time";
 import { BarList, TrendChart } from "@/components/charts";
 import { Badge, Card, change, Notice, PageHeader, Stat } from "@/components/ui";
 import { DashboardFilters } from "./DashboardFilters";
+import { ReminderSetup } from "./ReminderSetup";
 
 export default async function Dashboard({
   searchParams,
@@ -78,6 +79,8 @@ export default async function Dashboard({
           </ul>
         </Notice>
       )}
+
+      <ReminderSetup publicKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? ""} times="9 AM, 2 PM and 8 PM" />
 
       {/* Operations at a glance: always "now", unaffected by the filters. */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

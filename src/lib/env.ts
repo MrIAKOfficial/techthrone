@@ -57,6 +57,13 @@ const blobSchema = z.object({
   BLOB_READ_WRITE_TOKEN: nonEmpty("BLOB_READ_WRITE_TOKEN"),
 });
 
+const pushSchema = z.object({
+  NEXT_PUBLIC_VAPID_PUBLIC_KEY: nonEmpty("NEXT_PUBLIC_VAPID_PUBLIC_KEY"),
+  VAPID_PRIVATE_KEY: nonEmpty("VAPID_PRIVATE_KEY"),
+  /** A contact URL (or mailto:) the push services can use; the app's own address is fine. */
+  VAPID_SUBJECT: nonEmpty("VAPID_SUBJECT").refine((v) => /^(https:\/\/|mailto:)/.test(v), "VAPID_SUBJECT must start with https:// or mailto:"),
+});
+
 const businessSchema = z.object({
   BUSINESS_TZ: z
     .string()
@@ -106,6 +113,7 @@ export const sessionEnv = memo(() => parse("Session", sessionSchema, process.env
 export const cronEnv = memo(() => parse("Cron", cronSchema, process.env));
 export const backupEnv = memo(() => parse("Backup", backupSchema, process.env));
 export const blobEnv = memo(() => parse("Vercel Blob", blobSchema, process.env));
+export const pushEnv = memo(() => parse("Push notifications", pushSchema, process.env));
 export const businessEnv = memo(() => parse("Business", businessSchema, { BUSINESS_TZ: blank(process.env.BUSINESS_TZ) }));
 
 /** Upstash variables, accepting Vercel KV's names too. Returns null when unset. */

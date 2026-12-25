@@ -12,7 +12,10 @@ import type { Operation } from "@/lib/pipeline/execute";
 import { OpError } from "@/lib/pipeline/errors";
 import { getActor } from "@/lib/server/actor";
 import { appOrigin } from "@/lib/server/origin";
-import { businessTz } from "@/lib/server/deps";
+import { businessTz, getKv } from "@/lib/server/deps";
+import { pushEnv } from "@/lib/env";
+import { addSubscription, removeSubscription, sendAll, subscriptionSchema } from "@/lib/notify/push";
+import { buildReminder } from "@/lib/notify/reminders";
 import { getSnapshot } from "@/lib/server/read";
 import { runOperation, type ActionResult } from "@/lib/server/run";
 import { settingsOf } from "@/lib/snapshot";
@@ -86,3 +89,51 @@ export async function previewImportAction(csv: string): Promise<ActionResult<Imp
 }
 
 export const commitImportAction = async (rid: string, input: unknown) => run(commitImport, rid, input);
+
+/* ---------- Daily reminder notifications (per device) ---------- */
+
+export async function subscribePushAction(input: unknown): Promise<ActionResult<null>> {
+  const actor = await getActor();
+  if (!actor) return { ok: false, error: "Please sign in again." };
+  const parsed = subscriptionSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "This browser sent an invalid subscription." };
+  await addSubscription(getKv(), actor.staffId, parsed.data);
+  return { ok: true, result: null };
+}
+
+export async function unsubscribePushAction(endpoint: string): Promise<ActionResult<null>> {
+  const actor = await getActor();
+  if (!actor) return { ok: false, error: "Please sign in again." };
+  if (typeof endpoint === "string" && endpoint) await removeSubscription(getKv(), endpoint, actor.staffId);
+  return { ok: true, result: null };
+}
+
+/** Sends the morning reminder now, to this person's devices only. */
+export async function testPushAction(): Promise<ActionResult<{ sent: number }>> {
+  const actor = await getActor();
+  if (!actor) return { ok: false, error: "Please sign in again." };
+  let env;
+  try {
+    env = pushEnv();
+  } catch {
+    return { ok: false, error: "Notifications are not set up on the server yet." };
+  }
+  const snapshot = await getSnapshot();
+  const settings = settingsOf(snapshot);
+  const data = {
+    customers: snapshot.customers.map((r) => r.data),
+    packages: snapshot.packages.map((r) => r.data),
+    payments: snapshot.payments.map((r) => r.data),
+    invoices: snapshot.invoices.map((r) => r.data),
+    expenses: snapshot.expenses.map((r) => r.data),
+  };
+  const msg = buildReminder("morning", data, todayIn(businessTz()), { showMoney: can(actor.role, "reports.read"), currency: settings.currency, brand: settings.brand_name });
+  const res = await sendAll(
+    getKv(),
+    { publicKey: env.NEXT_PUBLIC_VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY, subject: env.VAPID_SUBJECT },
+    () => ({ ...msg, title: `Test · ${msg.title}` }),
+    (s) => s.staffId === actor.staffId,
+  );
+  if (!res.sent) return { ok: false, error: "No device of yours is subscribed. Turn reminders on first." };
+  return { ok: true, result: { sent: res.sent } };
+}

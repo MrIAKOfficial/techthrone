@@ -1,5 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["bom1"],
-  "crons": [{ "path": "/api/cron/nightly", "schedule": "0 21 * * *" }]
+  "crons": [
+    { "path": "/api/cron/nightly", "schedule": "0 21 * * *" },
+    { "path": "/api/cron/reminder?slot=morning", "schedule": "0 4 * * *" },
+    { "path": "/api/cron/reminder?slot=afternoon", "schedule": "0 9 * * *" },
+    { "path": "/api/cron/reminder?slot=evening", "schedule": "0 15 * * *" }
+  ]
 }
