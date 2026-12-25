@@ -83,7 +83,7 @@ export function Sidebar({
   );
 }
 
-const PRIMARY = ["/", "/customers", "/payments", "/packages"];
+const PRIMARY = ["/", "/customers", "/invoices", "/payments"];
 
 /**
  * Phones: a bottom tab bar with the four most used screens and "More" for the
@@ -209,6 +209,7 @@ const PATHS: Record<string, string> = {
   "/customers":
     "M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM22 19v-1a4 4 0 0 0-3-3.87M16 3.13a3.5 3.5 0 0 1 0 6.75",
   "/payments": "M2 7h20v12H2zM2 11h20M6 15h4",
+  "/invoices": "M14 3H6v18h12V7l-4-4ZM14 3v4h4M9 12h6M9 16h6",
   "/packages":
     "M12 3 3 7.5 12 12l9-4.5L12 3ZM3 12l9 4.5 9-4.5M3 16.5 12 21l9-4.5",
   "/expenses": "M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6",

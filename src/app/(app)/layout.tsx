@@ -10,6 +10,7 @@ export const dynamic = "force-dynamic";
 const ITEMS: (NavItem & { perm: Permission })[] = [
   { href: "/", label: "Dashboard", perm: "customers.read" },
   { href: "/customers", label: "Customers", perm: "customers.read" },
+  { href: "/invoices", label: "Bills", perm: "customers.read" },
   { href: "/packages", label: "Packages", perm: "packages.read" },
   { href: "/payments", label: "Payments", perm: "payments.read" },
   { href: "/expenses", label: "Expenses", perm: "expenses.read" },
