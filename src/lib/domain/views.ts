@@ -8,7 +8,9 @@ export interface CustomerRow extends Customer {
   days_left: number | null;
   expiry_label: string;
   package_name: string;
+  /** What this customer pays a month: their own price, else the package's. */
   sell_price: number;
+  package_price: number;
   open_invoice_no: string;
   open_invoice_amount: number;
   open_invoice_due: string;
@@ -97,7 +99,8 @@ export function customerRows(snapshot: Snapshot, today: string, origin: string, 
       days_left: d,
       expiry_label: c.account_status === "active" ? expiryLabel(d) : c.account_status === "suspended" ? "Suspended" : "Cancelled",
       package_name: pkgs.get(c.package_id)?.package_name ?? c.package_id,
-      sell_price: pkgs.get(c.package_id)?.sell_price ?? 0,
+      sell_price: c.monthly_price > 0 ? c.monthly_price : (pkg?.sell_price ?? 0),
+      package_price: pkg?.sell_price ?? 0,
       open_invoice_no: inv?.invoice_no ?? "",
       open_invoice_amount: inv?.amount ?? 0,
       open_invoice_due: inv?.due_on ?? "",

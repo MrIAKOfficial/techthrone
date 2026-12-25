@@ -181,7 +181,7 @@ export default async function CustomerPage({
         </Info>
         <Info
           label="Package"
-          hint={`${formatMoney(row.sell_price)} / ${row.billing_cycle === "monthly" ? "month" : `${row.duration_days} days`}`}
+          hint={`${formatMoney(row.sell_price)} / ${row.billing_cycle === "monthly" ? "month" : `${row.duration_days} days`}${row.monthly_price > 0 ? ` · own price (package ${formatMoney(row.package_price)})` : ""}`}
         >
           {row.package_name}
         </Info>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { createCustomerAction, updateCustomerAction } from "@/app/actions";
 import { FormError } from "@/components/Modal";
 import { formToObject, useAction } from "@/components/hooks";
@@ -29,6 +30,10 @@ export function CustomerForm({
   const options = packages.filter(
     (p) => p.is_active || p.package_id === customer?.package_id,
   );
+  const [pkgId, setPkgId] = useState(
+    customer?.package_id ?? options[0]?.package_id ?? "",
+  );
+  const pkgPrice = packages.find((p) => p.package_id === pkgId)?.sell_price;
 
   return (
     <form
@@ -92,7 +97,7 @@ export function CustomerForm({
       </Section>
       <Section
         title="Connection"
-        help="The package sets the monthly bill amount."
+        help="The package sets the usual bill. Set a monthly bill to charge this customer a different amount."
       >
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
@@ -103,7 +108,8 @@ export function CustomerForm({
               id="package_id"
               name="package_id"
               className="input"
-              defaultValue={customer?.package_id ?? options[0]?.package_id}
+              value={pkgId}
+              onChange={(e) => setPkgId(e.target.value)}
               required
             >
               {options.map((p) => (
@@ -116,6 +122,33 @@ export function CustomerForm({
             {options.length === 0 && (
               <p className="mt-1 text-xs text-red-600">Add a package first.</p>
             )}
+          </div>
+          <div>
+            <label className="label" htmlFor="monthly_price">
+              Monthly bill (this customer)
+            </label>
+            <div className="relative">
+              <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-slate-400">
+                Rs
+              </span>
+              <input
+                id="monthly_price"
+                name="monthly_price"
+                className="input pl-10 tabular-nums"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={8}
+                defaultValue={customer?.monthly_price || ""}
+                placeholder={
+                  pkgPrice !== undefined
+                    ? `${pkgPrice.toLocaleString()} (package price)`
+                    : "Package price"
+                }
+              />
+            </div>
+            <p className="mt-1 text-xs text-slate-500">
+              Leave blank to bill the package price.
+            </p>
           </div>
           <div>
             <label className="label" htmlFor="connection_type">

@@ -62,7 +62,14 @@ export interface SendBillResult {
 /** Generate (or reuse) the bill and return a wa.me link with the bill URL in the message. */
 export async function sendBillAction(
   rid: string,
-  input: { customer_id: string; replace?: boolean; package_amount?: number; charges?: { label: string; amount: number }[] },
+  input: {
+    customer_id: string;
+    replace?: boolean;
+    package_amount?: number;
+    charges?: { label: string; amount: number }[];
+    period_from?: string;
+    issued_on?: string;
+  },
 ): Promise<ActionResult<SendBillResult>> {
   const res = await run(generateInvoice, rid, input);
   if (!res.ok) return res;

@@ -5,7 +5,7 @@ import { OpError, conflict, invalid, notFound } from "@/lib/pipeline/errors";
 import type { Transaction } from "@/lib/pipeline/tx";
 import { PAYMENT_METHODS, type Customer, type Invoice, type Package, type Payment } from "@/lib/schema";
 import { findRow, settingsOf, type Row, type Snapshot } from "@/lib/snapshot";
-import { addDays, daysBetween, timestampIn, todayIn } from "@/lib/time";
+import { addDays, dayOf, daysBetween, timestampIn, todayIn } from "@/lib/time";
 import { chargesSchema, chargesTotal, parseCharges, serialiseCharges, type Charge } from "@/lib/billing/charges";
 import { optionalDate, optionalText, positiveMoney, reason } from "./common";
 import { billingAnchor, isDue, isOpenBill, nextPeriod } from "./derive";
@@ -43,9 +43,33 @@ function billStatusAfter(snapshot: Snapshot, customerId: string, settled: string
 }
 
 export interface BillCharges {
-  /** The package line; defaults to the package's sell price. */
+  /** The package line; defaults to the customer's own price, else the package's. */
   package_amount?: number;
   charges?: Charge[];
+  /** Back-dating: the service period's first day, and the bill's date. */
+  period_from?: string;
+  issued_on?: string;
+}
+
+/** What this customer pays a month: their own price when set, else the package's. */
+export function monthlyAmount(customer: Pick<Customer, "monthly_price">, pkg: Pick<Package, "sell_price">): number {
+  return customer.monthly_price > 0 ? customer.monthly_price : pkg.sell_price;
+}
+
+const BACKDATE_DAYS = 366;
+
+/** Checks back-dated bill dates; returns the period and dates to use. */
+function billDates(snapshot: Snapshot, customer: Customer, pkg: Package, today: string, edit: BillCharges) {
+  const settings = settingsOf(snapshot);
+  if (edit.issued_on && edit.issued_on > today) throw invalid("The bill date cannot be in the future.");
+  if (edit.issued_on && daysBetween(edit.issued_on, today) > BACKDATE_DAYS) throw invalid("The bill date is more than a year ago.");
+  if (edit.period_from && daysBetween(edit.period_from, today) > BACKDATE_DAYS) throw invalid("The service start date is more than a year ago.");
+  if (edit.period_from && daysBetween(today, edit.period_from) > 60) throw invalid("The service start date is more than 60 days ahead.");
+  const period = edit.period_from
+    ? nextPeriod(edit.period_from, edit.period_from, pkg, dayOf(edit.period_from))
+    : nextPeriod(customer.expires_on, today, pkg, customer.billing_day);
+  const issued_on = edit.issued_on || today;
+  return { period, issued_on, due_on: addDays(issued_on, settings.invoice_due_days) };
 }
 
 /** Package line + extras → the stored fields. A bill must come to more than zero. */
@@ -59,16 +83,16 @@ function priced(packageAmount: number, charges: Charge[]) {
 function buildInvoice(tx: Transaction, snapshot: Snapshot, customer: Customer, today: string, edit: BillCharges = {}): Invoice {
   const settings = settingsOf(snapshot);
   const pkg = packageOf(snapshot, customer.package_id);
-  const period = nextPeriod(customer.expires_on, today, pkg, customer.billing_day);
+  const { period, issued_on, due_on } = billDates(snapshot, customer, pkg, today, edit);
   return tx.insert("invoices", {
     invoice_no: tx.nextId("invoices", `${settings.invoice_prefix}-`),
     customer_id: customer.customer_id,
     package_id: pkg.package_id,
     package_name: pkg.package_name,
-    ...priced(edit.package_amount ?? pkg.sell_price, edit.charges ?? []),
+    ...priced(edit.package_amount ?? monthlyAmount(customer, pkg), edit.charges ?? []),
     currency: settings.currency,
-    issued_on: today,
-    due_on: addDays(today, settings.invoice_due_days),
+    issued_on,
+    due_on,
     period_from: period.from,
     period_to: period.to,
     status: "unpaid",
@@ -92,6 +116,9 @@ const generateInput = z.object({
    */
   package_amount: z.coerce.number().int("Whole rupees only").min(0).max(10_000_000).optional(),
   charges: chargesSchema.optional(),
+  /** Back-dating for customers already running: first day of the service period, and the bill's date. */
+  period_from: optionalDate,
+  issued_on: optionalDate,
 });
 
 export interface GenerateResult {
@@ -111,13 +138,20 @@ export const generateInvoice: Operation<z.infer<typeof generateInput>, GenerateR
     const today = todayIn(tz, now);
 
     const open = openInvoiceOf(snapshot, customer.customer_id);
-    const edited = input.package_amount !== undefined || input.charges !== undefined;
+    const dated = !!(input.period_from || input.issued_on);
+    const edited = input.package_amount !== undefined || input.charges !== undefined || dated;
     if (open && !input.replace) {
       if (!edited) return { invoice: open.data, customer, reused: true };
-      const before = { amount: open.data.amount, package_amount: open.data.package_amount, extra_charges: open.data.extra_charges };
-      const pkgLine = input.package_amount ?? (open.data.package_amount || open.data.amount - chargesTotal(parseCharges(open.data.extra_charges)));
-      const after = priced(pkgLine, input.charges ?? parseCharges(open.data.extra_charges));
-      if (after.amount === before.amount && after.package_amount === before.package_amount && after.extra_charges === before.extra_charges) {
+      const o = open.data;
+      const before = { amount: o.amount, package_amount: o.package_amount, extra_charges: o.extra_charges, period_from: o.period_from, period_to: o.period_to, issued_on: o.issued_on, due_on: o.due_on };
+      const pkgLine = input.package_amount ?? (o.package_amount || o.amount - chargesTotal(parseCharges(o.extra_charges)));
+      let dates = { period_from: o.period_from, period_to: o.period_to, issued_on: o.issued_on, due_on: o.due_on };
+      if (dated) {
+        const d = billDates(snapshot, customer, packageOf(snapshot, o.package_id), today, { period_from: input.period_from || o.period_from, issued_on: input.issued_on || o.issued_on });
+        dates = { period_from: d.period.from, period_to: d.period.to, issued_on: d.issued_on, due_on: d.due_on };
+      }
+      const after = { ...priced(pkgLine, input.charges ?? parseCharges(o.extra_charges)), ...dates };
+      if ((Object.keys(before) as (keyof typeof before)[]).every((k) => before[k] === after[k])) {
         return { invoice: open.data, customer, reused: true };
       }
       const invoice = tx.update("invoices", open, { ...open.data, ...after });
@@ -129,7 +163,7 @@ export const generateInvoice: Operation<z.infer<typeof generateInput>, GenerateR
       tx.audit({ action: "invoice.void", targetType: "invoice", targetId: open.data.invoice_no, before: { status: "unpaid" }, after: { status: "void" }, reason: "Replaced by a new bill" });
     }
 
-    const invoice = buildInvoice(tx, snapshot, customer, today, { package_amount: input.package_amount, charges: input.charges });
+    const invoice = buildInvoice(tx, snapshot, customer, today, { package_amount: input.package_amount, charges: input.charges, period_from: input.period_from, issued_on: input.issued_on });
     const next = tx.update("customers", row, { ...customer, bill_status: "unpaid", last_invoice_no: invoice.invoice_no });
     tx.audit({ action: "invoice.generate", targetType: "invoice", targetId: invoice.invoice_no, after: { ...invoice, token: "(hidden)" } });
     return { invoice, customer: next, reused: false };
@@ -172,7 +206,8 @@ export const activateOnCredit: Operation<z.infer<typeof creditInput>, CreditResu
 
     const open = openInvoiceOf(snapshot, customer.customer_id);
     let invoice = open?.data ?? buildInvoice(tx, snapshot, customer, today);
-    const due_on = input.due_on || invoice.due_on;
+    // A back-dated bill's own due date may have passed: default to today then.
+    const due_on = input.due_on || (invoice.due_on < today ? today : invoice.due_on);
     if (due_on < today) throw invalid("The promised payment date cannot be in the past.");
     if (daysBetween(today, due_on) > 120) throw invalid("The promised payment date is more than 120 days away.");
 
@@ -265,7 +300,7 @@ export const recordPayment: Operation<z.infer<typeof recordInput>, RecordResult>
     const today = todayIn(tz, now);
     const paidOn = input.paid_on || today;
     if (paidOn > today) throw invalid("Payment date cannot be in the future.");
-    if (daysBetween(paidOn, today) > 60) throw invalid("Payment date is more than 60 days ago.");
+    if (daysBetween(paidOn, today) > BACKDATE_DAYS) throw invalid("Payment date is more than a year ago.");
 
     const custRow = customerRow(snapshot, input.customer_id);
     const customer = custRow.data;
@@ -316,7 +351,8 @@ export const recordPayment: Operation<z.infer<typeof recordInput>, RecordResult>
     else Object.assign(invoice, { status: "paid", paid_on: paidOn }); // the queued insert
 
     // Paying a due settles the debt only: its term was started when it was activated on credit.
-    const termMoves = !invoice.credit_activated_on;
+    // A back-dated bill for a period already covered never moves the term backwards.
+    const termMoves = !invoice.credit_activated_on && invoice.period_to > customer.expires_on;
     const bill_status = billStatusAfter(snapshot, customer.customer_id, [invoice.invoice_no]);
     const nextCustomer = tx.update(
       "customers",

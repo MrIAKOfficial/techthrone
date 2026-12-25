@@ -88,6 +88,8 @@ export const Customers = table({
     billing_day: col.int(),
     /** Set when a terminated customer with history is archived: hidden from lists, kept for records. */
     archived_on: col.date(),
+    /** This customer's own monthly bill; 0 = the package's price. */
+    monthly_price: col.int(),
   },
 });
 

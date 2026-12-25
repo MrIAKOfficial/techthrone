@@ -15,6 +15,11 @@ const fields = {
   package_id: z.string().trim().min(1, "Choose a package"),
   connection_type: z.enum(CONNECTION_TYPES).or(z.literal("")).optional().default(""),
   notes: optionalText(500),
+  /** This customer's own monthly bill; blank or 0 = the package's price. */
+  monthly_price: z
+    .union([z.literal(""), z.coerce.number().int("Whole rupees only").min(0).max(10_000_000)])
+    .optional()
+    .transform((v) => (v === "" || v === undefined ? 0 : v)),
 };
 
 export function assertUniqueWhatsapp(customers: Row<Customer>[], number: string, exceptId?: string) {

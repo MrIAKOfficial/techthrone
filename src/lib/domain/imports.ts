@@ -38,7 +38,7 @@ export interface ImportPlan {
 
 const EDITABLE = ["name", "whatsapp", "email", "address", "area", "package_id", "connection_type", "activated_on", "expires_on", "account_status", "joined_on", "notes"] as const;
 const DATE_FIELDS = new Set(["activated_on", "expires_on", "joined_on"]);
-const ALIASES: Record<string, string> = { package: "package_id", package_name: "package_id", phone: "whatsapp", mobile: "whatsapp", status: "account_status" };
+const ALIASES: Record<string, string> = { monthly_bill: "monthly_price", custom_price: "monthly_price", price: "monthly_price", package: "package_id", package_name: "package_id", phone: "whatsapp", mobile: "whatsapp", status: "account_status" };
 
 export function planImport(csv: string, snapshot: Pick<Snapshot, "customers" | "packages">, today: string): ImportPlan {
   const table = parseCsv(csv);
@@ -136,6 +136,13 @@ export function planImport(csv: string, snapshot: Pick<Snapshot, "customers" | "
       reject(`email "${raw.email}" is not valid`);
       continue;
     }
+    // Their own monthly bill: whole rupees; blank keeps the current value, 0 = package price.
+    const priceRaw = (raw.monthly_price ?? "").replace(/[,\s]|rs\.?|pkr/gi, "");
+    if (priceRaw && !/^\d{1,8}$/.test(priceRaw)) {
+      reject(`monthly_price "${raw.monthly_price}" must be a whole number of rupees`);
+      continue;
+    }
+    const price = priceRaw ? Number(priceRaw) : undefined;
 
     const incoming: Partial<Record<(typeof EDITABLE)[number], string>> = {};
     for (const f of EDITABLE) {
@@ -144,10 +151,11 @@ export function planImport(csv: string, snapshot: Pick<Snapshot, "customers" | "
     }
 
     if (existing) {
-      const merged = { ...existing, ...incoming } as Customer;
+      const merged = { ...existing, ...incoming, ...(price !== undefined ? { monthly_price: price } : {}) } as Customer;
       const next: Customer =
         incoming.expires_on && incoming.expires_on !== existing.expires_on ? { ...merged, billing_day: Number(incoming.expires_on.slice(8, 10)) } : merged;
-      const changes = EDITABLE.filter((f) => next[f] !== existing[f]);
+      const changes: string[] = EDITABLE.filter((f) => next[f] !== existing[f]);
+      if (next.monthly_price !== existing.monthly_price) changes.push("monthly_price");
       if (next.activated_on && next.expires_on && next.expires_on < next.activated_on) {
         reject("expires_on is before activated_on");
         continue;
@@ -159,7 +167,7 @@ export function planImport(csv: string, snapshot: Pick<Snapshot, "customers" | "
         action: changes.length ? "update" : "unchanged",
         customer_id: existing.customer_id,
         name: next.name,
-        changes: changes.map((f) => `${f}: ${existing[f] || "—"} → ${next[f] || "—"}`),
+        changes: changes.map((f) => `${f}: ${existing[f as keyof Customer] || "—"} → ${next[f as keyof Customer] || "—"}`),
         data: next,
       });
     } else {
@@ -194,6 +202,7 @@ export function planImport(csv: string, snapshot: Pick<Snapshot, "customers" | "
         request_id: "",
         billing_day: incoming.expires_on ? Number(incoming.expires_on.slice(8, 10)) : 0,
         archived_on: "",
+        monthly_price: price ?? 0,
       };
       if (data.activated_on && data.expires_on && data.expires_on < data.activated_on) {
         reject("expires_on is before activated_on");

@@ -21,7 +21,7 @@ import { cycleLabel, nextPeriod } from "@/lib/domain/derive";
 import type { DialogCustomer } from "@/lib/domain/views";
 import { formatMoney } from "@/lib/format";
 import { PAYMENT_METHODS } from "@/lib/schema";
-import { addDays, formatDate } from "@/lib/time";
+import { addDays, dayOf, formatDate } from "@/lib/time";
 
 export type { DialogCustomer };
 
@@ -75,10 +75,16 @@ export function SendBillDialog({
     open ? toLines(customer.open_extra_charges) : [],
   );
   const [localError, setLocalError] = useState<string | null>(null);
+  // Back-dating, for customers who were already running before being added.
+  const [startOn, setStartOn] = useState("");
+  const [billDate, setBillDate] = useState("");
+  const yearAgo = addDays(today, -366);
 
-  const period = open
-    ? { from: customer.open_period_from, to: customer.open_period_to }
-    : nextPeriod(customer.expires_on, today, customer, customer.billing_day);
+  const period = startOn
+    ? nextPeriod(startOn, startOn, customer, dayOf(startOn))
+    : open
+      ? { from: customer.open_period_from, to: customer.open_period_to }
+      : nextPeriod(customer.expires_on, today, customer, customer.billing_day);
   const charges: Charge[] = lines
     .filter((l) => l.label.trim() || l.amount)
     .map((l) => ({
@@ -107,6 +113,8 @@ export function SendBillDialog({
         customer_id: customer.customer_id,
         replace,
         charges,
+        ...(startOn ? { period_from: startOn } : {}),
+        ...(billDate ? { issued_on: billDate } : {}),
         // "Void & issue new" re-prices from the package unless the amount was changed here.
         ...(!replace || Number(pkgAmount) !== initialPkg
           ? { package_amount: Number(pkgAmount || 0) }
@@ -211,6 +219,71 @@ export function SendBillDialog({
               </span>
             </div>
           </div>
+
+          <details
+            className="rounded-xl border border-slate-200 p-3"
+            open={!!(startOn || billDate)}
+          >
+            <summary className="cursor-pointer text-sm font-medium text-slate-700">
+              Bill for earlier dates
+            </summary>
+            <p className="mt-1.5 mb-3 text-xs text-slate-500">
+              For a customer who was already running before you added them, or a
+              month you forgot to bill. Paying the bill starts the term on these
+              dates.
+            </p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="label" htmlFor="bill-start">
+                  Service starts on
+                </label>
+                <input
+                  id="bill-start"
+                  type="date"
+                  className="input"
+                  min={yearAgo}
+                  max={addDays(today, 60)}
+                  value={startOn}
+                  onChange={(e) => setStartOn(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="label" htmlFor="bill-date">
+                  Bill date
+                </label>
+                <input
+                  id="bill-date"
+                  type="date"
+                  className="input"
+                  min={yearAgo}
+                  max={today}
+                  value={billDate}
+                  placeholder={today}
+                  onChange={(e) => setBillDate(e.target.value)}
+                />
+              </div>
+            </div>
+            {(startOn || billDate) && (
+              <div className="mt-2 flex items-center justify-between gap-2 text-xs text-slate-600">
+                <span>
+                  {startOn
+                    ? `Covers ${formatDate(period.from)} – ${formatDate(period.to)}`
+                    : "Same period"}
+                  {billDate ? ` · dated ${formatDate(billDate)}` : ""}
+                </span>
+                <button
+                  type="button"
+                  className="font-medium text-brand-600 hover:underline"
+                  onClick={() => {
+                    setStartOn("");
+                    setBillDate("");
+                  }}
+                >
+                  Clear
+                </button>
+              </div>
+            )}
+          </details>
 
           {lines.length < MAX_CHARGES && (
             <div>

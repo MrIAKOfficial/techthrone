@@ -137,13 +137,16 @@ const perMonth = (amount: number, cycle: Cycle) =>
 
 export function packageStats(pkg: Package, customers: Customer[], today: IsoDate): PackageStats {
   const profit = pkg.sell_price - pkg.base_price;
-  const activeCount = customers.filter((c) => c.package_id === pkg.package_id && isLive(c, today)).length;
+  const live = customers.filter((c) => c.package_id === pkg.package_id && isLive(c, today));
+  const activeCount = live.length;
+  // Customers on their own price bill that, not the package price.
+  const billed = live.reduce((sum, c) => sum + ((c.monthly_price ?? 0) > 0 ? c.monthly_price : pkg.sell_price), 0);
   return {
     profit,
     margin: pkg.sell_price > 0 ? profit / pkg.sell_price : null,
     activeCount,
-    monthlyProfit: Math.round(activeCount * perMonth(profit, pkg)),
-    monthlyRevenue: Math.round(activeCount * perMonth(pkg.sell_price, pkg)),
+    monthlyProfit: Math.round(perMonth(billed - activeCount * pkg.base_price, pkg)),
+    monthlyRevenue: Math.round(perMonth(billed, pkg)),
     monthlyCost: Math.round(activeCount * perMonth(pkg.base_price, pkg)),
   };
 }

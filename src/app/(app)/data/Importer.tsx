@@ -17,7 +17,7 @@ const TONE = {
 } as const;
 
 const TEMPLATE =
-  "customer_id,name,whatsapp,email,address,area,package,connection_type,activated_on,expires_on,joined_on,account_status,notes\n";
+  "customer_id,name,whatsapp,email,address,area,package,monthly_price,connection_type,activated_on,expires_on,joined_on,account_status,notes\n";
 
 function downloadTemplate() {
   const url = URL.createObjectURL(
@@ -149,7 +149,7 @@ export function Importer() {
           </code>{" "}
           (id or name),{" "}
           <code>
-            connection_type, activated_on, expires_on, joined_on,
+            monthly_price, connection_type, activated_on, expires_on, joined_on,
             account_status, notes
           </code>
           .
@@ -157,7 +157,8 @@ export function Importer() {
         <p className="mt-1">
           Rows match on customer_id, then WhatsApp, so importing again updates
           instead of duplicating. Blank cells keep existing values. Dates are
-          YYYY-MM-DD.
+          YYYY-MM-DD. monthly_price is the customer&apos;s own bill; leave it
+          blank to use the package price.
         </p>
         <button
           type="button"
