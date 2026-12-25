@@ -1,6 +1,6 @@
 import type { Customer, Expense, Invoice, Package, Payment } from "@/lib/schema";
 import { addDays, addMonths, daysBetween, formatDate, isIsoDate, monthOf } from "@/lib/time";
-import { isDue } from "./derive";
+import { balanceOf, isDue } from "./derive";
 
 /**
  * Profit & expense analytics for the dashboard. Pure: snapshot data in,
@@ -256,7 +256,7 @@ export function analytics(data: AnalyticsData, f: Filters): Analytics {
     billsIssued: issued.length,
     billsPaid: issued.filter((i) => i.status === "paid").length,
     collectionRate: issued.length ? issued.filter((i) => i.status === "paid").length / issued.length : null,
-    dues: { amount: dueBills.reduce((s, i) => s + i.amount, 0), customers: new Set(dueBills.map((i) => i.customer_id)).size },
+    dues: { amount: dueBills.reduce((s, i) => s + balanceOf(i), 0), customers: new Set(dueBills.map((i) => i.customer_id)).size },
     expensesFiltered,
     granularity,
     buckets,

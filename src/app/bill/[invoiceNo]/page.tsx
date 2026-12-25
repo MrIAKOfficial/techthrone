@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { parseAccounts, type PayAccount } from "@/lib/billing/accounts";
 import { findBill, statusLabel } from "@/lib/billing/bill";
+import { isOldDues } from "@/lib/domain/derive";
 import { billLines } from "@/lib/billing/charges";
 import { waLink } from "@/lib/billing/links";
 import { displayWhatsapp, formatMoney } from "@/lib/format";
@@ -58,11 +59,14 @@ export default async function BillPage({
   const proofUrl = s.support_whatsapp
     ? waLink(
         String(s.support_whatsapp),
-        `Assalam-o-Alaikum, I have paid bill ${inv.invoice_no} (${formatMoney(inv.amount, cur)}) for ${c?.name ?? inv.customer_id}. Payment screenshot attached.`,
+        `Assalam-o-Alaikum, I have paid bill ${inv.invoice_no} (${formatMoney(inv.amount - (inv.status === "paid" ? 0 : inv.amount_paid || 0), cur)}) for ${c?.name ?? inv.customer_id}. Payment screenshot attached.`,
       )
     : "";
 
   const paid = inv.status === "paid";
+  // Paid in parts: what has come in, and what is still owed.
+  const paidSoFar = paid ? 0 : inv.amount_paid || 0;
+  const balance = inv.amount - paidSoFar;
   const voided = inv.status === "void";
   const STATUS = {
     PAID: "bg-emerald-50 text-emerald-700 ring-emerald-200",
@@ -125,7 +129,12 @@ export default async function BillPage({
             <div
               className={`text-3xl font-extrabold tracking-tight tabular-nums sm:text-4xl ${voided ? "text-slate-400 line-through" : "text-slate-900"}`}
             >
-              {formatMoney(inv.amount, cur)}
+              {formatMoney(paidSoFar > 0 ? balance : inv.amount, cur)}
+              {paidSoFar > 0 && (
+                <span className="ml-2 align-middle text-sm font-medium text-slate-500">
+                  left of {formatMoney(inv.amount, cur)}
+                </span>
+              )}
             </div>
             <div className="text-sm text-slate-600">
               {paid ? (
@@ -153,8 +162,15 @@ export default async function BillPage({
 
         {inv.status === "unpaid" && inv.credit_activated_on && (
           <p className="mx-5 mt-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:mx-8">
-            Your service for this period was activated on{" "}
-            {formatDate(inv.credit_activated_on)} before payment. Please pay by{" "}
+            {isOldDues(inv) ? (
+              <>This is an earlier balance on your account. Please pay by </>
+            ) : (
+              <>
+                Your service for this period was activated on{" "}
+                {formatDate(inv.credit_activated_on)} before payment. Please pay
+                by{" "}
+              </>
+            )}
             <strong>{formatDate(inv.due_on)}</strong>.
           </p>
         )}
@@ -233,8 +249,11 @@ export default async function BillPage({
                     </div>
                     {l.kind === "package" && (
                       <div className="text-xs text-slate-400">
-                        Monthly internet service · {formatDate(inv.period_from)}{" "}
-                        – {formatDate(inv.period_to)}
+                        {isOldDues(inv)
+                          ? "Earlier balance"
+                          : "Monthly internet service"}{" "}
+                        · {formatDate(inv.period_from)} –{" "}
+                        {formatDate(inv.period_to)}
                       </div>
                     )}
                   </td>
@@ -269,12 +288,32 @@ export default async function BillPage({
             )}
             <div className="flex items-center justify-between rounded-lg bg-slate-900 px-3 py-2.5 text-white">
               <span className="font-semibold">
-                {paid ? "Total paid" : "Total due"}
+                {paid
+                  ? "Total paid"
+                  : paidSoFar > 0
+                    ? "Bill total"
+                    : "Total due"}
               </span>
               <span className="text-lg font-bold tabular-nums">
                 {formatMoney(inv.amount, cur)}
               </span>
             </div>
+            {paidSoFar > 0 && (
+              <>
+                <div className="flex justify-between px-3 text-sm text-emerald-700">
+                  <span>Paid so far</span>
+                  <span className="tabular-nums">
+                    − {formatMoney(paidSoFar, cur)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between rounded-lg border-2 border-slate-900 px-3 py-2">
+                  <span className="font-semibold">Balance due</span>
+                  <span className="text-lg font-bold tabular-nums">
+                    {formatMoney(balance, cur)}
+                  </span>
+                </div>
+              </>
+            )}
           </div>
           {paid && (
             <div
@@ -299,7 +338,7 @@ export default async function BillPage({
               <p className="mb-3 text-sm text-slate-500">
                 Send{" "}
                 <strong className="text-slate-800">
-                  {formatMoney(inv.amount, cur)}
+                  {formatMoney(balance, cur)}
                 </strong>{" "}
                 to any account below. Use{" "}
                 <strong className="whitespace-nowrap text-slate-800">

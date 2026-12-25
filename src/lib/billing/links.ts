@@ -80,7 +80,7 @@ export function reminderMessage(
           ``,
           `*Outstanding dues: ${formatMoney(owed, s.currency)}*`,
           ...dues.map((d) => `• ${d.invoice_no}: ${formatMoney(d.amount, s.currency)}, promised by ${formatDate(d.due_on)}`),
-          `Your service was activated before payment. Please clear the dues.`,
+          `Please clear the dues.`,
         ]
       : []),
     ...payLines(s),

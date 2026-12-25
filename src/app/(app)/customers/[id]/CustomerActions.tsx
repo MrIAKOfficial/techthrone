@@ -3,6 +3,7 @@
 import { useState } from "react";
 import {
   CreditDialog,
+  OldDuesDialog,
   PaymentDialog,
   SendBillDialog,
   StatusDialog,
@@ -20,9 +21,9 @@ export function CustomerActions({
   remindUrl: string;
   perms: { bill: boolean; pay: boolean; write: boolean; credit: boolean };
 }) {
-  const [open, setOpen] = useState<"bill" | "pay" | "status" | "credit" | null>(
-    null,
-  );
+  const [open, setOpen] = useState<
+    "bill" | "pay" | "status" | "credit" | "dues" | null
+  >(null);
   const live = customer.account_status !== "cancelled";
   return (
     <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
@@ -51,6 +52,11 @@ export function CustomerActions({
           Activate, pay later
         </button>
       )}
+      {perms.credit && (
+        <button className="btn-secondary" onClick={() => setOpen("dues")}>
+          Add old dues
+        </button>
+      )}
       {perms.write && (
         <button className="btn-secondary" onClick={() => setOpen("status")}>
           {customer.account_status === "active" ? "Suspend" : "Change status"}
@@ -72,6 +78,13 @@ export function CustomerActions({
       )}
       {open === "status" && (
         <StatusDialog customer={customer} onClose={() => setOpen(null)} />
+      )}
+      {open === "dues" && (
+        <OldDuesDialog
+          customer={customer}
+          today={today}
+          onClose={() => setOpen(null)}
+        />
       )}
       {open === "credit" && (
         <CreditDialog

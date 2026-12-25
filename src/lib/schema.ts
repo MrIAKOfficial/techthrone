@@ -144,6 +144,10 @@ export const Invoices = table({
      * then an outstanding due, and paying it does not extend the term again.
      */
     credit_activated_on: col.date(),
+    /** Paid so far, for bills paid in parts; balance = amount − amount_paid. */
+    amount_paid: col.int(),
+    /** Package cost booked against this bill's payments; blank = the package's base price. */
+    cost: col.text(),
   },
 });
 

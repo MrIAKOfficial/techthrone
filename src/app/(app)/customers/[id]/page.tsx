@@ -208,12 +208,15 @@ export default async function CustomerPage({
       {row.dues_amount > 0 && (
         <div className="mb-4 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
           <div className="font-semibold">
-            Owes {formatMoney(row.dues_amount)}: service given before payment
+            Owes {formatMoney(row.dues_amount)}
           </div>
           <ul className="mt-1 space-y-0.5 text-xs">
             {row.dues.map((d) => (
               <li key={d.invoice_no}>
-                {d.invoice_no}: {formatMoney(d.amount)} for{" "}
+                {d.invoice_no}
+                {d.label !== row.package_name ? ` (${d.label})` : ""}:{" "}
+                {formatMoney(d.amount)}
+                {d.paid > 0 ? ` left of ${formatMoney(d.total)}` : ""} for{" "}
                 {formatDate(d.period_from)} – {formatDate(d.period_to)},
                 promised by{" "}
                 <strong
@@ -278,6 +281,12 @@ export default async function CustomerPage({
                         <div className="font-bold tabular-nums">
                           {formatMoney(i.amount, i.currency)}
                         </div>
+                        {i.status === "unpaid" && (i.amount_paid || 0) > 0 && (
+                          <div className="text-xs text-slate-500 tabular-nums">
+                            paid {formatMoney(i.amount_paid)} · owes{" "}
+                            {formatMoney(i.amount - i.amount_paid)}
+                          </div>
+                        )}
                         {i.status === "unpaid" && canVoid && (
                           <ReasonButton
                             action={voidInvoiceAction}

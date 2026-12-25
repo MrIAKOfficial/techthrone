@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { can } from "@/lib/auth/permissions";
 import { deleteStaff, recordExpense, restoreStaff, reverseExpense, updateSettings, upsertStaff } from "@/lib/domain/admin";
-import { activateOnCredit, generateInvoice, recordPayment, reversePayment, voidInvoice } from "@/lib/domain/billing";
+import { activateOnCredit, addOldDues, generateInvoice, recordPayment, reversePayment, voidInvoice } from "@/lib/domain/billing";
 import { createCustomer, deleteCustomer, restoreCustomer, setCustomerStatus, updateCustomer } from "@/lib/domain/customers";
 import { MAX_IMPORT_BYTES, commitImport, planImport, rollbackImport, type ImportPlan } from "@/lib/domain/imports";
 import { createPackage, updatePackage } from "@/lib/domain/packages";
@@ -40,6 +40,7 @@ export const setCustomerStatusAction = async (rid: string, input: unknown) => ru
 export const voidInvoiceAction = async (rid: string, input: unknown) => run(voidInvoice, rid, input);
 export const recordPaymentAction = async (rid: string, input: unknown) => run(recordPayment, rid, input);
 export const activateOnCreditAction = async (rid: string, input: unknown) => run(activateOnCredit, rid, input);
+export const addOldDuesAction = async (rid: string, input: unknown) => run(addOldDues, rid, input);
 export const reversePaymentAction = async (rid: string, input: unknown) => run(reversePayment, rid, input);
 export const recordExpenseAction = async (rid: string, input: unknown) => run(recordExpense, rid, input);
 export const reverseExpenseAction = async (rid: string, input: unknown) => run(reverseExpense, rid, input);

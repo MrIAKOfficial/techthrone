@@ -1,7 +1,7 @@
 import type { BillingCycle, Customer, Invoice } from "@/lib/schema";
 import type { Snapshot, SettingsMap } from "@/lib/snapshot";
 import { billUrl, reminderMessage, waLink } from "@/lib/billing/links";
-import { daysLeft, expiryLabel, isDue, isOpenBill } from "./derive";
+import { balanceOf, daysLeft, expiryLabel, isDue, isOpenBill } from "./derive";
 
 /** One customer as the Customers screen shows it (and as the joined CSV exports it). */
 export interface CustomerRow extends Customer {
@@ -28,7 +28,12 @@ export interface CustomerRow extends Customer {
 /** A pay-later bill: service given, payment owed. */
 export interface DueBill {
   invoice_no: string;
+  /** Still owed (after any part payments). */
   amount: number;
+  /** The bill's full amount, and what has been paid towards it. */
+  total: number;
+  paid: number;
+  label: string;
   period_from: string;
   period_to: string;
   due_on: string;
@@ -85,7 +90,7 @@ export function customerRows(snapshot: Snapshot, today: string, origin: string, 
   const dues = new Map<string, DueBill[]>();
   for (const { data: i } of snapshot.invoices) {
     if (isOpenBill(i)) open.set(i.customer_id, i);
-    else if (isDue(i)) dues.set(i.customer_id, [...(dues.get(i.customer_id) ?? []), { invoice_no: i.invoice_no, amount: i.amount, period_from: i.period_from, period_to: i.period_to, due_on: i.due_on }]);
+    else if (isDue(i)) dues.set(i.customer_id, [...(dues.get(i.customer_id) ?? []), { invoice_no: i.invoice_no, amount: balanceOf(i), total: i.amount, paid: i.amount_paid || 0, label: i.package_name, period_from: i.period_from, period_to: i.period_to, due_on: i.due_on }]);
   }
   const rows = snapshot.customers.filter(({ data: c }) => (which === "include" ? true : which === "only" ? !!c.archived_on : !c.archived_on));
   return rows.map(({ data: c }) => {

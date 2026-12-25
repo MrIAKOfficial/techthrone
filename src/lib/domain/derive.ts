@@ -18,6 +18,10 @@ export type Cycle = Pick<Package, "billing_cycle" | "duration_days">;
 export const isOpenBill = (i: Pick<Invoice, "status" | "credit_activated_on">) => i.status === "unpaid" && !i.credit_activated_on;
 /** Service already given on credit ("pay later"); payment still owed. */
 export const isDue = (i: Pick<Invoice, "status" | "credit_activated_on">) => i.status === "unpaid" && !!i.credit_activated_on;
+/** Old dues added by hand (an earlier balance), not a monthly bill. */
+export const isOldDues = (i: Pick<Invoice, "cost">) => !!i.cost;
+/** What is still owed on a bill: its amount less any part payments. */
+export const balanceOf = (i: Pick<Invoice, "amount" | "amount_paid">) => Math.max(0, i.amount - (i.amount_paid || 0));
 
 /**
  * The day of month a term starting on `from` renews on. Keeps a stored billing
@@ -214,9 +218,9 @@ export function needsAttention(customers: Customer[], invoices: Invoice[], today
   for (const c of customers) {
     const owed = overdueDues.get(c.customer_id);
     if (owed && c.account_status !== "cancelled") {
-      const total = owed.reduce((s, i) => s + i.amount, 0);
+      const total = owed.reduce((s, i) => s + balanceOf(i), 0);
       const since = owed.map((i) => i.due_on).sort()[0]!;
-      items.push({ customerId: c.customer_id, name: c.name, reason: `Owes PKR ${total.toLocaleString("en-US")} (pay later) — promised by ${since}`, severity: "high", sort: 0 });
+      items.push({ customerId: c.customer_id, name: c.name, reason: `Owes PKR ${total.toLocaleString("en-US")} (dues) — promised by ${since}`, severity: "high", sort: 0 });
       continue;
     }
     if (c.account_status !== "active") continue;

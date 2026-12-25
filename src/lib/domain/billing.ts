@@ -1,14 +1,15 @@
 import { z } from "zod";
 import { newToken } from "@/lib/ids";
 import type { Operation } from "@/lib/pipeline/execute";
-import { OpError, conflict, invalid, notFound } from "@/lib/pipeline/errors";
+import { OpError, conflict, forbidden, invalid, notFound } from "@/lib/pipeline/errors";
+import { can } from "@/lib/auth/permissions";
 import type { Transaction } from "@/lib/pipeline/tx";
 import { PAYMENT_METHODS, type Customer, type Invoice, type Package, type Payment } from "@/lib/schema";
 import { findRow, settingsOf, type Row, type Snapshot } from "@/lib/snapshot";
-import { addDays, dayOf, daysBetween, timestampIn, todayIn } from "@/lib/time";
+import { addDays, addMonths, dayOf, daysBetween, timestampIn, todayIn } from "@/lib/time";
 import { chargesSchema, chargesTotal, parseCharges, serialiseCharges, type Charge } from "@/lib/billing/charges";
 import { optionalDate, optionalText, positiveMoney, reason } from "./common";
-import { billingAnchor, isDue, isOpenBill, nextPeriod } from "./derive";
+import { balanceOf, billingAnchor, isDue, isOpenBill, nextPeriod } from "./derive";
 
 // ───────────────────────────── helpers ─────────────────────────────
 
@@ -100,7 +101,14 @@ function buildInvoice(tx: Transaction, snapshot: Snapshot, customer: Customer, t
     created_at: timestampIn(tx.ctx.tz, tx.ctx.now),
     paid_on: "",
     credit_activated_on: "",
+    amount_paid: 0,
+    cost: "",
   });
+}
+
+/** Package cost booked against a bill: its own when set (old dues), else the package's base price. */
+function invoiceCost(inv: Invoice, pkg: Package): number {
+  return inv.cost === "" || inv.cost === undefined ? pkg.base_price : Number(inv.cost) || 0;
 }
 
 // ───────────────────────────── invoice.generate ─────────────────────────────
@@ -304,7 +312,8 @@ export const recordPayment: Operation<z.infer<typeof recordInput>, RecordResult>
 
     const custRow = customerRow(snapshot, input.customer_id);
     const customer = custRow.data;
-    if (customer.account_status === "cancelled") throw invalid(`${customer.name}'s account is cancelled.`);
+    const payingDue = !!input.invoice_no && isDue(findRow(snapshot.invoices, "invoice_no", input.invoice_no)?.data ?? { status: "void", credit_activated_on: "" });
+    if (customer.account_status === "cancelled" && !payingDue) throw invalid(`${customer.name}'s account is cancelled.`);
 
     let invoice: Invoice;
     let invRow: Row<Invoice> | undefined;
@@ -326,16 +335,29 @@ export const recordPayment: Operation<z.infer<typeof recordInput>, RecordResult>
     }
 
     const pkg = packageOf(snapshot, invoice.package_id);
-    const amount = input.amount ?? invoice.amount;
+    const balance = balanceOf(invoice);
+    const amount = input.amount ?? balance;
+    const settles = amount >= balance;
+    // Part of an open bill: the service starts and the rest becomes dues — that is credit.
+    const wasOpen = !invoice.credit_activated_on;
+    const converts = !settles && wasOpen;
+    if (converts && !can(actor.role, "credit.grant")) {
+      throw forbidden(`Only an owner or manager can accept part payment. The bill is ${balance.toLocaleString("en-US")}.`);
+    }
+    // The bill's package cost is booked across its payments in proportion; the last one takes the rest.
+    const cost = invoiceCost(invoice, pkg);
+    const costBooked = snapshot.payments.filter((p) => p.data.invoice_no === invoice.invoice_no).reduce((s, p) => s + p.data.base_price_at_payment, 0);
+    const costLeft = Math.max(0, cost - costBooked);
+    const base = settles ? costLeft : Math.min(costLeft, Math.round((cost * amount) / Math.max(1, invoice.amount)));
     const payment = tx.insert("payments", {
       payment_id: tx.nextId("payments"),
       customer_id: customer.customer_id,
       invoice_no: invoice.invoice_no,
       package_id: invoice.package_id,
       amount,
-      base_price_at_payment: pkg.base_price,
+      base_price_at_payment: base,
       sell_price_at_payment: invoice.amount,
-      profit_at_payment: amount - pkg.base_price,
+      profit_at_payment: amount - base,
       method: input.method,
       paid_on: paidOn,
       // The period locked onto the invoice — the dates on the customer's bill.
@@ -346,14 +368,21 @@ export const recordPayment: Operation<z.infer<typeof recordInput>, RecordResult>
       notes: input.notes,
     });
 
-    const paidInvoice: Invoice = { ...invoice, status: "paid", paid_on: paidOn };
-    if (invRow) tx.update("invoices", invRow, paidInvoice);
-    else Object.assign(invoice, { status: "paid", paid_on: paidOn }); // the queued insert
-
     // Paying a due settles the debt only: its term was started when it was activated on credit.
     // A back-dated bill for a period already covered never moves the term backwards.
-    const termMoves = !invoice.credit_activated_on && invoice.period_to > customer.expires_on;
-    const bill_status = billStatusAfter(snapshot, customer.customer_id, [invoice.invoice_no]);
+    const termMoves = wasOpen && invoice.period_to > customer.expires_on;
+
+    const amount_paid = (invoice.amount_paid || 0) + amount;
+    const change: Partial<Invoice> = settles
+      ? { status: "paid", paid_on: paidOn, amount_paid }
+      : converts
+        ? { amount_paid, credit_activated_on: today, due_on: invoice.due_on < today ? today : invoice.due_on }
+        : { amount_paid };
+    const paidInvoice: Invoice = { ...invoice, ...change };
+    if (invRow) tx.update("invoices", invRow, paidInvoice);
+    else Object.assign(invoice, change); // the queued insert
+
+    const bill_status = settles ? billStatusAfter(snapshot, customer.customer_id, [invoice.invoice_no]) : "unpaid";
     const nextCustomer = tx.update(
       "customers",
       custRow,
@@ -381,6 +410,7 @@ export const recordPayment: Operation<z.infer<typeof recordInput>, RecordResult>
         billing_day: customer.billing_day,
         bill_status: customer.bill_status,
         term_moved: termMoves,
+        converted_to_due: converts,
       },
       after: payment,
     });
@@ -451,7 +481,29 @@ export const reversePayment: Operation<z.infer<typeof reverseInput>, { reversal:
     });
 
     const inv = findRow(snapshot.invoices, "invoice_no", orig.invoice_no);
-    if (inv && inv.data.status === "paid") tx.update("invoices", inv, { ...inv.data, status: "unpaid", paid_on: "" });
+    if (inv) {
+      // A part payment that turned an open bill into dues: undoing it makes the bill open again.
+      const rec = snapshot.audit.find((a) => a.data.action === "payment.record" && a.data.target_id === orig.payment_id);
+      let converted = false;
+      try {
+        converted = !!(rec?.data.before_json && (JSON.parse(rec.data.before_json) as { converted_to_due?: boolean }).converted_to_due);
+      } catch {
+        converted = false;
+      }
+      if (converted) {
+        const others = snapshot.payments.some(
+          (p) => p.data.invoice_no === orig.invoice_no && p.data.payment_id !== orig.payment_id && p.data.amount > 0 && !reversed.has(p.data.payment_id),
+        );
+        if (others) throw conflict(`Reverse the later payments on ${orig.invoice_no} first.`);
+      }
+      const amount_paid = Math.max(0, (inv.data.amount_paid || 0) - orig.amount);
+      tx.update("invoices", inv, {
+        ...inv.data,
+        amount_paid,
+        ...(inv.data.status === "paid" ? { status: "unpaid" as const, paid_on: "" } : {}),
+        ...(converted ? { credit_activated_on: "" } : {}),
+      });
+    }
 
     // Restore the term the payment replaced, from the payment's own audit row.
     const custRow = customerRow(snapshot, orig.customer_id);
@@ -489,5 +541,78 @@ export const reversePayment: Operation<z.infer<typeof reverseInput>, { reversal:
   recover({ snapshot, requestId }) {
     const reversal = snapshot.payments.find((p) => p.data.request_id === requestId)!.data;
     return { reversal, customer: customerRow(snapshot, reversal.customer_id).data };
+  },
+};
+
+// ───────────────────────────── invoice.add_dues ─────────────────────────────
+
+const duesInput = z.object({
+  customer_id: z.string().trim().min(1),
+  amount: positiveMoney,
+  /** Shown on the bill, e.g. "Previous dues (Oct–Dec)". */
+  label: z.string().trim().max(60).optional().default(""),
+  /** Months of service the amount covers: their package cost is booked against it. 0 = no cost (e.g. a loan or a fine). */
+  months: z.coerce.number().int().min(0).max(36).optional().default(1),
+  /** When the debt started. */
+  owed_since: optionalDate,
+  /** Promised payment date; defaults to today. */
+  due_on: optionalDate,
+  notes: optionalText(500),
+});
+
+/**
+ * Old dues: money a customer already owed before they were added (or from
+ * outside the app). Recorded as a due bill: it shows on their page, bill
+ * link and reminders, can be paid in parts, and never moves their term.
+ */
+export const addOldDues: Operation<z.infer<typeof duesInput>, { invoice: Invoice; customer: Customer }> = {
+  name: "invoice.add_dues",
+  permission: "credit.grant",
+  input: duesInput,
+  plan({ input, snapshot, tx, now, tz }) {
+    const today = todayIn(tz, now);
+    const row = customerRow(snapshot, input.customer_id);
+    const customer = row.data;
+    if (customer.archived_on) throw invalid(`${customer.name} is archived. Restore them first.`);
+    const since = input.owed_since || today;
+    if (since > today) throw invalid("The 'owed since' date cannot be in the future.");
+    if (daysBetween(since, today) > 3 * 366) throw invalid("The 'owed since' date is more than three years ago.");
+    const due_on = input.due_on || today;
+    if (due_on < today) throw invalid("The promised payment date cannot be in the past.");
+    if (daysBetween(today, due_on) > 120) throw invalid("The promised payment date is more than 120 days away.");
+
+    const settings = settingsOf(snapshot);
+    const pkg = packageOf(snapshot, customer.package_id);
+    const end = input.months > 0 ? addDays(addMonths(since, input.months), -1) : since;
+    const invoice = tx.insert("invoices", {
+      invoice_no: tx.nextId("invoices", `${settings.invoice_prefix}-`),
+      customer_id: customer.customer_id,
+      package_id: pkg.package_id,
+      package_name: input.label || "Previous dues",
+      amount: input.amount,
+      package_amount: input.amount,
+      extra_charges: "",
+      currency: settings.currency,
+      issued_on: today,
+      due_on,
+      period_from: since,
+      period_to: end > today ? today : end,
+      status: "unpaid",
+      token: newToken(),
+      created_at: timestampIn(tz, now),
+      paid_on: "",
+      credit_activated_on: today,
+      amount_paid: 0,
+      cost: String(input.months * pkg.base_price),
+    });
+    const next = tx.update("customers", row, { ...customer, bill_status: "unpaid" });
+    tx.audit({ action: "invoice.add_dues", targetType: "invoice", targetId: invoice.invoice_no, after: { ...invoice, token: "(hidden)" }, reason: input.notes });
+    return { invoice, customer: next };
+  },
+  recover({ snapshot, requestId, input }) {
+    return {
+      invoice: snapshot.invoices.find((i) => i.data.request_id === requestId)!.data,
+      customer: customerRow(snapshot, input.customer_id).data,
+    };
   },
 };

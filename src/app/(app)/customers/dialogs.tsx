@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   activateOnCreditAction,
+  addOldDuesAction,
   recordPaymentAction,
   sendBillAction,
   setCustomerStatusAction,
@@ -429,8 +430,8 @@ export function PaymentDialog({
     ...customer.dues.map((d) => ({
       key: d.invoice_no,
       invoice_no: d.invoice_no,
-      label: `Dues ${d.invoice_no}`,
-      detail: `Service already given ${formatDate(d.period_from)} – ${formatDate(d.period_to)} · promised by ${formatDate(d.due_on)}`,
+      label: `${d.label && d.label !== customer.package_name ? d.label : "Dues"} ${d.invoice_no}`,
+      detail: `${d.paid > 0 ? `Paid ${formatMoney(d.paid)} of ${formatMoney(d.total)} · ` : ""}${formatDate(d.period_from)} – ${formatDate(d.period_to)} · promised by ${formatDate(d.due_on)}`,
       amount: d.amount,
       renews: false,
       period: { from: d.period_from, to: d.period_to },
@@ -477,10 +478,16 @@ export function PaymentDialog({
                 invoice_no: target.invoice_no,
               },
               (r) => {
+                const left = r.invoice.amount - (r.invoice.amount_paid || 0);
                 setDone(
-                  target.renews
+                  (target.renews
                     ? `Saved ${r.payment.payment_id}. Service now runs until ${formatDate(r.customer.expires_on)}.`
-                    : `Saved ${r.payment.payment_id}. Dues ${r.invoice.invoice_no} are cleared; service dates unchanged.`,
+                    : r.invoice.status === "paid"
+                      ? `Saved ${r.payment.payment_id}. ${r.invoice.invoice_no} is cleared; service dates unchanged.`
+                      : `Saved ${r.payment.payment_id}.`) +
+                    (r.invoice.status !== "paid" && left > 0
+                      ? ` ${formatMoney(left)} is still owed on ${r.invoice.invoice_no}.`
+                      : ""),
                 );
                 router.refresh();
               },
@@ -549,6 +556,14 @@ export function PaymentDialog({
                 required
               />
             </div>
+            {Number(amount) > 0 && Number(amount) < target.amount && (
+              <p className="col-span-2 -mt-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 sm:order-last">
+                Part payment: {formatMoney(target.amount - Number(amount))}{" "}
+                stays owed as dues.
+                {target.renews &&
+                  " The service still starts now (owner or manager only)."}
+              </p>
+            )}
             <div>
               <label className="label" htmlFor="method">
                 Method
@@ -710,6 +725,155 @@ export function CreditDialog({
           </div>
           <button className="btn-primary w-full py-3" disabled={pending}>
             {pending ? "Activating…" : "Activate service now"}
+          </button>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
+/**
+ * Old dues: money a running customer already owed before being added. Saved
+ * as a dues bill (payable in parts); their service dates do not change.
+ */
+export function OldDuesDialog({
+  customer,
+  today,
+  onClose,
+}: {
+  customer: DialogCustomer;
+  today: string;
+  onClose: () => void;
+}) {
+  const router = useRouter();
+  const { run, pending, error } = useAction(addOldDuesAction);
+  const [done, setDone] = useState<string | null>(null);
+  return (
+    <Modal open onClose={onClose} title={`Add old dues — ${customer.name}`}>
+      {done ? (
+        <div className="space-y-4">
+          <p className="rounded-lg bg-emerald-50 px-3 py-3 text-sm text-emerald-800">
+            {done}
+          </p>
+          <button className="btn-primary w-full" onClick={onClose}>
+            Done
+          </button>
+        </div>
+      ) : (
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            run(
+              {
+                ...formToObject(e.currentTarget),
+                customer_id: customer.customer_id,
+              },
+              (r) => {
+                setDone(
+                  `${r.invoice.invoice_no}: ${formatMoney(r.invoice.amount)} added as dues, promised by ${formatDate(r.invoice.due_on)}. It shows on their bill link and reminders, and can be paid in parts.`,
+                );
+                router.refresh();
+              },
+            );
+          }}
+        >
+          <FormError error={error} />
+          <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
+            For money this customer already owed before you added them — unpaid
+            months, a loan or other balance. Their service dates do not change.
+          </p>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="label" htmlFor="d-amount">
+                Amount owed (Rs)
+              </label>
+              <input
+                id="d-amount"
+                name="amount"
+                className="input tabular-nums"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                required
+                autoFocus
+              />
+            </div>
+            <div>
+              <label className="label" htmlFor="d-months">
+                Months of service
+              </label>
+              <select
+                id="d-months"
+                name="months"
+                className="input"
+                defaultValue="1"
+              >
+                {Array.from({ length: 13 }, (_, n) => (
+                  <option key={n} value={n}>
+                    {n === 0 ? "None (not service)" : n}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <p className="-mt-2 text-xs text-slate-500">
+            Months of service books your package cost against it, so profit
+            stays right. Choose None for a loan, fine or equipment.
+          </p>
+          <div>
+            <label className="label" htmlFor="d-label">
+              Shown on the bill as
+            </label>
+            <input
+              id="d-label"
+              name="label"
+              className="input"
+              maxLength={60}
+              placeholder="Previous dues"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="label" htmlFor="d-since">
+                Owed since
+              </label>
+              <input
+                id="d-since"
+                name="owed_since"
+                type="date"
+                className="input"
+                max={today}
+                defaultValue={today}
+              />
+            </div>
+            <div>
+              <label className="label" htmlFor="d-due">
+                Promised by
+              </label>
+              <input
+                id="d-due"
+                name="due_on"
+                type="date"
+                className="input"
+                min={today}
+                defaultValue={addDays(today, 7)}
+              />
+            </div>
+          </div>
+          <div>
+            <label className="label" htmlFor="d-notes">
+              Note (optional)
+            </label>
+            <input
+              id="d-notes"
+              name="notes"
+              className="input"
+              maxLength={500}
+              placeholder="e.g. from the old register"
+            />
+          </div>
+          <button className="btn-primary w-full py-3" disabled={pending}>
+            {pending ? "Saving…" : "Add dues"}
           </button>
         </form>
       )}

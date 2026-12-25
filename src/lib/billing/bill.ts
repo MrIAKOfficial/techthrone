@@ -10,6 +10,7 @@ import { formatDate, todayIn } from "@/lib/time";
 import { tokenMatches } from "./links";
 import { parseAccounts } from "./accounts";
 import { billLines } from "./charges";
+import { isOldDues } from "@/lib/domain/derive";
 import { PdfPage } from "./pdf";
 
 export interface BillView {
@@ -125,6 +126,10 @@ export function renderBillPdf(v: BillView): Uint8Array {
   });
   p.line(L, 98, R, 98, RULE);
 
+  // Paid in parts: show what is still owed.
+  const paidSoFar = inv.status === "unpaid" ? inv.amount_paid || 0 : 0;
+  const balance = inv.amount - paidSoFar;
+
   // Amount panel.
   let y = 114;
   p.roundRect(L, y, R - L, 70, 8, TINT, RULE);
@@ -133,9 +138,11 @@ export function renderBillPdf(v: BillView): Uint8Array {
       ? "AMOUNT PAID"
       : inv.status === "void"
         ? "CANCELLED"
-        : "AMOUNT DUE";
+        : paidSoFar > 0
+          ? `BALANCE DUE (OF ${formatMoney(inv.amount, cur).toUpperCase()})`
+          : "AMOUNT DUE";
   p.text(L + 18, y + 24, amountLabel, { size: 8, bold: true, color: MUTED });
-  p.text(L + 18, y + 52, formatMoney(inv.amount, cur), {
+  p.text(L + 18, y + 52, formatMoney(balance, cur), {
     size: 24,
     bold: true,
     color: INK,
@@ -167,7 +174,9 @@ export function renderBillPdf(v: BillView): Uint8Array {
     p.text(
       L + 12,
       y + 17,
-      `Service activated on ${formatDate(inv.credit_activated_on)} before payment. Please pay by ${formatDate(inv.due_on)}.`,
+      isOldDues(inv)
+        ? `This is an earlier balance on your account. Please pay by ${formatDate(inv.due_on)}.`
+        : `Service activated on ${formatDate(inv.credit_activated_on)} before payment. Please pay by ${formatDate(inv.due_on)}.`,
       { size: 9.5, bold: true, color: [146, 64, 14] },
     );
     y += 26;
@@ -238,7 +247,7 @@ export function renderBillPdf(v: BillView): Uint8Array {
       p.text(
         L + 12,
         y + 34,
-        `Monthly internet service, ${formatDate(inv.period_from)} - ${formatDate(inv.period_to)}`,
+        `${isOldDues(inv) ? "Earlier balance" : "Monthly internet service"}, ${formatDate(inv.period_from)} - ${formatDate(inv.period_to)}`,
         { size: 8.5, color: FAINT },
       );
     p.text(
@@ -280,11 +289,20 @@ export function renderBillPdf(v: BillView): Uint8Array {
     y += 12;
   }
   p.roundRect(R - 230, y, 230, 34, 6, INK);
-  p.text(R - 218, y + 22, inv.status === "paid" ? "Total paid" : "Total due", {
-    size: 10,
-    bold: true,
-    color: [226, 232, 240],
-  });
+  p.text(
+    R - 218,
+    y + 22,
+    inv.status === "paid"
+      ? "Total paid"
+      : paidSoFar > 0
+        ? "Bill total"
+        : "Total due",
+    {
+      size: 10,
+      bold: true,
+      color: [226, 232, 240],
+    },
+  );
   p.text(R - 12, y + 23, formatMoney(inv.amount, cur), {
     size: 14,
     bold: true,
@@ -292,6 +310,23 @@ export function renderBillPdf(v: BillView): Uint8Array {
     align: "right",
   });
   y += 34;
+  if (paidSoFar > 0) {
+    y += 16;
+    p.text(R - 218, y, "Paid so far", { size: 10, color: [21, 128, 61] });
+    p.text(R - 12, y, `- ${formatMoney(paidSoFar, cur)}`, {
+      size: 10,
+      color: [21, 128, 61],
+      align: "right",
+    });
+    y += 18;
+    p.text(R - 218, y, "Balance due", { size: 11, bold: true, color: INK });
+    p.text(R - 12, y, formatMoney(balance, cur), {
+      size: 12,
+      bold: true,
+      color: INK,
+      align: "right",
+    });
+  }
 
   // Payment accounts.
   const accounts = parseAccounts(s.payment_accounts);
@@ -302,7 +337,7 @@ export function renderBillPdf(v: BillView): Uint8Array {
     p.text(
       L,
       y,
-      `Send ${formatMoney(inv.amount, cur)} to any account below and use ${inv.invoice_no} as the reference.`,
+      `Send ${formatMoney(balance, cur)} to any account below and use ${inv.invoice_no} as the reference.`,
       { size: 9.5, color: MUTED },
     );
     y += 10;
