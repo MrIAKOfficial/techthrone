@@ -14,6 +14,11 @@ export function daysLeft(expiresOn: string, today: IsoDate): number | null {
 
 export type Cycle = Pick<Package, "billing_cycle" | "duration_days">;
 
+/** An unpaid bill for service not yet given: paying it starts the term. */
+export const isOpenBill = (i: Pick<Invoice, "status" | "credit_activated_on">) => i.status === "unpaid" && !i.credit_activated_on;
+/** Service already given on credit ("pay later"); payment still owed. */
+export const isDue = (i: Pick<Invoice, "status" | "credit_activated_on">) => i.status === "unpaid" && !!i.credit_activated_on;
+
 /**
  * The day of month a term starting on `from` renews on. Keeps a stored billing
  * day when `from` is consistent with it — the same day, or a month end that
@@ -45,7 +50,7 @@ export function cycleLabel(cycle: Cycle): string {
   return cycle.billing_cycle === "days" ? `${cycle.duration_days} days` : "Monthly";
 }
 
-export const CHIPS = ["all", "active", "d1", "d2", "d3", "w1", "expired", "unpaid", "inactive"] as const;
+export const CHIPS = ["all", "active", "d1", "d2", "d3", "w1", "expired", "unpaid", "dues", "inactive"] as const;
 export type Chip = (typeof CHIPS)[number];
 
 export const CHIP_LABELS: Record<Chip, string> = {
@@ -57,6 +62,7 @@ export const CHIP_LABELS: Record<Chip, string> = {
   w1: "Expiring ≤ 1 week",
   expired: "Expired",
   unpaid: "Unpaid bill",
+  dues: "Owes dues",
   inactive: "Suspended / cancelled",
 };
 
@@ -64,6 +70,8 @@ export interface ChipSubject {
   days_left: number | null;
   bill_status: string;
   account_status: string;
+  /** Outstanding pay-later dues, PKR. */
+  dues_amount?: number;
 }
 
 /** Cumulative buckets: "≤ 3 days" includes everyone in "≤ 1 day". */
@@ -77,6 +85,8 @@ export function inChip(chip: Chip, c: ChipSubject): boolean {
       return !live;
     case "unpaid":
       return c.account_status !== "cancelled" && c.bill_status !== "paid";
+    case "dues":
+      return (c.dues_amount ?? 0) > 0;
     case "expired":
       return live && (d === null || d < 0);
     case "active":
@@ -148,6 +158,9 @@ export interface DashboardStats {
   monthlyProfit: number;
   collectedThisMonth: number;
   profitBookedThisMonth: number;
+  /** Pay-later dues still owed, and by how many customers. */
+  duesAmount: number;
+  duesCustomers: number;
 }
 
 export function dashboardStats(
@@ -171,12 +184,14 @@ export function dashboardStats(
     activeCustomers: data.customers.filter((c) => isLive(c, today)).length,
     expiringThisWeek: counts.w1,
     expired: counts.expired,
-    unpaidBills: data.invoices.filter((i) => i.status === "unpaid").length,
+    unpaidBills: data.invoices.filter(isOpenBill).length,
     mrr,
     monthlyCost: cost,
     monthlyProfit: profit,
     collectedThisMonth: thisMonth.reduce((s, p) => s + p.amount, 0),
     profitBookedThisMonth: thisMonth.reduce((s, p) => s + p.profit_at_payment, 0),
+    duesAmount: data.invoices.filter(isDue).reduce((s, i) => s + i.amount, 0),
+    duesCustomers: new Set(data.invoices.filter(isDue).map((i) => i.customer_id)).size,
   };
 }
 
@@ -190,8 +205,17 @@ export interface AttentionItem {
 
 export function needsAttention(customers: Customer[], invoices: Invoice[], today: IsoDate): AttentionItem[] {
   const items: AttentionItem[] = [];
-  const openByCustomer = new Map(invoices.filter((i) => i.status === "unpaid").map((i) => [i.customer_id, i]));
+  const openByCustomer = new Map(invoices.filter(isOpenBill).map((i) => [i.customer_id, i]));
+  const overdueDues = new Map<string, Invoice[]>();
+  for (const i of invoices) if (isDue(i) && i.due_on && i.due_on < today) overdueDues.set(i.customer_id, [...(overdueDues.get(i.customer_id) ?? []), i]);
   for (const c of customers) {
+    const owed = overdueDues.get(c.customer_id);
+    if (owed && c.account_status !== "cancelled") {
+      const total = owed.reduce((s, i) => s + i.amount, 0);
+      const since = owed.map((i) => i.due_on).sort()[0]!;
+      items.push({ customerId: c.customer_id, name: c.name, reason: `Owes PKR ${total.toLocaleString("en-US")} (pay later) — promised by ${since}`, severity: "high", sort: 0 });
+      continue;
+    }
     if (c.account_status !== "active") continue;
     const d = daysLeft(c.expires_on, today);
     const open = openByCustomer.get(c.customer_id);

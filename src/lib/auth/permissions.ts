@@ -7,6 +7,8 @@ export const PERMISSIONS = [
   "packages.write",
   "invoices.generate",
   "invoices.void",
+  /** Activate service before payment; the bill becomes an outstanding due. */
+  "credit.grant",
   "payments.read",
   "payments.record",
   "payments.reverse",
@@ -31,6 +33,7 @@ export const ROLE_PERMISSIONS: Record<Role, ReadonlySet<Permission>> = {
     "packages.write",
     "invoices.generate",
     "invoices.void",
+    "credit.grant",
     "payments.record",
     "payments.reverse",
     "expenses.write",

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createPackage, updatePackage } from "@/lib/domain/packages";
 import { createCustomer, setCustomerStatus, updateCustomer } from "@/lib/domain/customers";
-import { generateInvoice, recordPayment, reversePayment, voidInvoice } from "@/lib/domain/billing";
+import { activateOnCredit, duesOf, generateInvoice, openInvoiceOf, recordPayment, reversePayment, voidInvoice } from "@/lib/domain/billing";
 import { recordExpense, reverseExpense, updateSettings, upsertStaff } from "@/lib/domain/admin";
 import { billingAnchor, chipCounts, daysLeft, inChip, nextPeriod, packageStats } from "@/lib/domain/derive";
 import { addMonths } from "@/lib/time";
@@ -435,5 +435,81 @@ describe("payment accounts", () => {
     await w.value(updateSettings, { values: { payment_accounts: "  Easypaisa |  Ihtisham | 0340  \n\n" } });
     expect(settingsOf(await w.snapshot()).payment_accounts).toBe("Easypaisa | Ihtisham | 0340");
     await expect(w.value(updateSettings, { values: { payment_accounts: "just a name" } })).rejects.toThrow(/name and an account number/);
+  });
+});
+
+describe("activate now, pay later", () => {
+  it("starts the term without a payment and leaves an outstanding due", async () => {
+    const w = await createWorld();
+    const { c } = await seed(w, { expires_on: "2026-03-12" });
+    const { invoice, customer } = await w.value(activateOnCredit, { customer_id: c.customer_id, due_on: "2026-03-25", reason: "Liability — pays after salary" });
+    expect(invoice).toMatchObject({ status: "unpaid", credit_activated_on: TODAY, due_on: "2026-03-25", period_from: "2026-03-12", period_to: "2026-04-12" });
+    expect(customer).toMatchObject({ expires_on: "2026-04-12", bill_status: "unpaid" });
+    const snap = await w.snapshot();
+    expect(duesOf(snap, c.customer_id).map((r) => r.data.invoice_no)).toEqual([invoice.invoice_no]);
+    expect(openInvoiceOf(snap, c.customer_id)).toBeUndefined();
+    expect(snap.payments).toHaveLength(0);
+  });
+
+  it("paying the due settles it without extending the term again", async () => {
+    const w = await createWorld();
+    const { c } = await seed(w, { expires_on: "2026-03-12" });
+    const { invoice } = await w.value(activateOnCredit, { customer_id: c.customer_id, reason: "Liability" });
+    w.setNow("2026-03-20T07:00:00Z");
+    const { customer, payment } = await w.value(recordPayment, { customer_id: c.customer_id, invoice_no: invoice.invoice_no, method: "cash" });
+    expect(customer).toMatchObject({ expires_on: "2026-04-12", bill_status: "paid" });
+    expect(payment).toMatchObject({ amount: 2500, period_from: "2026-03-12", period_to: "2026-04-12" });
+  });
+
+  it("the next month can be billed and paid while the old due stays open", async () => {
+    const w = await createWorld();
+    const { c } = await seed(w, { expires_on: "2026-03-12" });
+    const due = (await w.value(activateOnCredit, { customer_id: c.customer_id, reason: "Liability" })).invoice;
+    w.setNow("2026-04-10T07:00:00Z");
+    const next = (await w.value(generateInvoice, { customer_id: c.customer_id })).invoice;
+    expect(next.invoice_no).not.toBe(due.invoice_no);
+    expect(next).toMatchObject({ period_from: "2026-04-12", period_to: "2026-05-12" });
+    const { customer } = await w.value(recordPayment, { customer_id: c.customer_id, invoice_no: next.invoice_no, method: "easypaisa" });
+    // Renewal moves the term; the March due is still owed.
+    expect(customer).toMatchObject({ expires_on: "2026-05-12", bill_status: "unpaid" });
+    expect(duesOf(await w.snapshot(), c.customer_id)).toHaveLength(1);
+  });
+
+  it("reversing a due payment re-opens the due and keeps the term; order does not matter", async () => {
+    const w = await createWorld();
+    const { c } = await seed(w, { expires_on: "2026-03-12" });
+    const due = (await w.value(activateOnCredit, { customer_id: c.customer_id, reason: "Liability" })).invoice;
+    w.setNow("2026-04-10T07:00:00Z");
+    const renew = await w.value(recordPayment, { customer_id: c.customer_id, method: "cash" }); // next month, moves the term
+    const settle = await w.value(recordPayment, { customer_id: c.customer_id, invoice_no: due.invoice_no, method: "cash" });
+    expect(settle.customer).toMatchObject({ expires_on: "2026-05-12", bill_status: "paid" });
+    // The due payment can be reversed although a term-moving payment came first.
+    const r1 = await w.value(reversePayment, { payment_id: settle.payment.payment_id, reason: "Cheque bounced" });
+    expect(r1.customer).toMatchObject({ expires_on: "2026-05-12", bill_status: "unpaid" });
+    expect(duesOf(await w.snapshot(), c.customer_id)).toHaveLength(1);
+    // And the renewal can still be reversed, restoring the term the due started.
+    const r2 = await w.value(reversePayment, { payment_id: renew.payment.payment_id, reason: "Wrong customer" });
+    expect(r2.customer.expires_on).toBe("2026-04-12");
+  });
+
+  it("a due can be written off: term kept, debt closed, audited", async () => {
+    const w = await createWorld();
+    const { c } = await seed(w, { expires_on: "2026-03-12" });
+    const due = (await w.value(activateOnCredit, { customer_id: c.customer_id, reason: "Liability" })).invoice;
+    await w.value(voidInvoice, { invoice_no: due.invoice_no, reason: "Customer left the area" });
+    const snap = await w.snapshot();
+    expect(snap.customers[0]!.data).toMatchObject({ expires_on: "2026-04-12", bill_status: "paid" });
+    expect(snap.audit.some((a) => a.data.action === "invoice.write_off")).toBe(true);
+  });
+
+  it("uses the open bill (with its charges), refuses past dates, and is owner/manager only", async () => {
+    const w = await createWorld();
+    const { c } = await seed(w, { expires_on: "2026-03-12" });
+    const open = (await w.value(generateInvoice, { customer_id: c.customer_id, charges: [{ label: "Wire change", amount: 800 }] })).invoice;
+    await expect(w.value(activateOnCredit, { customer_id: c.customer_id, due_on: "2026-03-01", reason: "Liability" })).rejects.toThrow(/past/);
+    const { invoice } = await w.value(activateOnCredit, { customer_id: c.customer_id, reason: "Liability" });
+    expect(invoice).toMatchObject({ invoice_no: open.invoice_no, amount: 3300 });
+    expect(can("manager", "credit.grant")).toBe(true);
+    expect(can("collector", "credit.grant")).toBe(false);
   });
 });

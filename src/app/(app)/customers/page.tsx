@@ -27,6 +27,7 @@ export default async function CustomersPage() {
     bill_status: r.bill_status,
     days_left: r.days_left,
     expiry_label: r.expiry_label,
+    dues_amount: r.dues_amount,
     remind_url: can(actor.role, "invoices.generate") ? r.remind_url : "",
   }));
 
@@ -47,7 +48,7 @@ export default async function CustomersPage() {
         <CustomersBoard
           rows={rows}
           today={today}
-          perms={{ write: can(actor.role, "customers.write"), bill: can(actor.role, "invoices.generate"), pay: can(actor.role, "payments.record") }}
+          perms={{ write: can(actor.role, "customers.write"), bill: can(actor.role, "invoices.generate"), pay: can(actor.role, "payments.record"), credit: can(actor.role, "credit.grant") }}
         />
       </Suspense>
     </>

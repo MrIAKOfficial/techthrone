@@ -135,6 +135,11 @@ export const Invoices = table({
     package_amount: col.int(),
     /** JSON [{"label":"Router repair","amount":500}]; negative amounts are discounts. */
     extra_charges: col.text(),
+    /**
+     * Set when service was activated before payment ("pay later"): the bill is
+     * then an outstanding due, and paying it does not extend the term again.
+     */
+    credit_activated_on: col.date(),
   },
 });
 

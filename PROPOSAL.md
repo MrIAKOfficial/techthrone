@@ -132,6 +132,16 @@ lines updates it in place and writes an `invoice.edit` audit row. Payments
 snapshot the full bill amount; booked profit is amount − package base price,
 so charges count as income (record their costs as expenses).
 
+"Activate now, pay later" (`invoice.activate_credit`, owner/manager via the
+`credit.grant` permission) starts the term on the open bill without a payment
+and stamps `credit_activated_on`; the bill becomes an outstanding due with a
+promised `due_on`. Dues are separate from the one open bill, so the next month
+can be billed and paid while dues remain. Paying a due settles it without
+moving the term (its payment audit row records `term_moved: false`, so it can
+be reversed in any order); voiding a due is a write-off (`invoice.write_off`)
+that leaves the term alone. `bill_status` stays unpaid while any bill or due
+is unpaid.
+
 Payment accounts live in the `payment_accounts` setting, one per line
 (`Name | Account holder | Account number`), and appear on unpaid bills, the
 PDF and the WhatsApp message.

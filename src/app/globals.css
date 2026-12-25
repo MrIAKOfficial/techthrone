@@ -1,12 +1,18 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
   --color-brand-50: #eef6ff;
   --color-brand-100: #d9eaff;
   --color-brand-500: #2f6fed;
   --color-brand-600: #1f57d1;
   --color-brand-700: #1a46a8;
+  --color-brand-900: #0f2a66;
+  /* Chart roles (dataviz reference palette, light mode; validated slots). */
+  --color-series-1: #257de0;
+  --color-series-2: #f47230;
+  --color-gain: #257de0;
+  --color-loss: #ec4647;
 }
 
 html {
@@ -14,7 +20,12 @@ html {
 }
 
 body {
-  @apply bg-slate-50 text-slate-900 antialiased;
+  @apply bg-slate-100/60 text-slate-900 antialiased;
+  font-feature-settings: "cv11", "ss01";
+}
+
+:focus-visible {
+  @apply outline-2 outline-offset-2 outline-brand-500;
 }
 
 @utility input {
@@ -45,7 +56,11 @@ body {
 }
 
 @utility card {
-  @apply rounded-xl border border-slate-200 bg-white shadow-sm;
+  @apply rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04),0_1px_3px_rgba(16,24,40,0.06)];
+}
+
+@utility section-title {
+  @apply mb-3 text-xs font-semibold tracking-wider text-slate-500 uppercase;
 }
 
 .table {

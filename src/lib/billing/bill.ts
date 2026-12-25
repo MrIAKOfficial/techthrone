@@ -68,6 +68,9 @@ export function renderBillPdf(v: BillView): Uint8Array {
     p.text(L, y, displayWhatsapp(c.whatsapp), { size: 10, color: [75, 85, 99] });
   }
 
+  if (inv.status === "unpaid" && inv.credit_activated_on) {
+    p.text(L, 222, `Service activated on ${formatDate(inv.credit_activated_on)} before payment - please pay by ${formatDate(inv.due_on)}.`, { size: 10, bold: true, color: [180, 83, 9] });
+  }
   y = 236;
   p.text(L, y, `Service period ${formatDate(inv.period_from)} - ${formatDate(inv.period_to)}`, { size: 10, color: [75, 85, 99] });
   y += 10;

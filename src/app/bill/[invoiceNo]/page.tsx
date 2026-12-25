@@ -65,6 +65,12 @@ export default async function BillPage({ params, searchParams }: { params: Promi
             <span className={`shrink-0 rounded-lg px-3 py-1.5 text-sm font-bold text-white ${tone}`}>{status}</span>
           </div>
 
+          {inv.status === "unpaid" && inv.credit_activated_on && (
+            <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              Your service for this period was activated on {formatDate(inv.credit_activated_on)} before payment. Please pay by <strong>{formatDate(inv.due_on)}</strong>.
+            </p>
+          )}
+
           <div className="overflow-hidden rounded-xl border border-slate-200">
             <div className="bg-slate-50 px-4 py-2 text-xs text-slate-600">
               Service period <strong className="text-slate-800">{formatDate(inv.period_from)} – {formatDate(inv.period_to)}</strong>

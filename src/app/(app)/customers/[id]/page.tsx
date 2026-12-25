@@ -3,6 +3,7 @@ import { reversePaymentAction, voidInvoiceAction } from "@/app/actions";
 import { can } from "@/lib/auth/permissions";
 import { billLines } from "@/lib/billing/charges";
 import { billUrl } from "@/lib/billing/links";
+import { isDue } from "@/lib/domain/derive";
 import { customerRows, dialogCustomer } from "@/lib/domain/views";
 import { displayWhatsapp, formatMoney } from "@/lib/format";
 import { requireActor } from "@/lib/server/actor";
@@ -44,7 +45,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
         <CustomerActions
           today={today}
           remindUrl={can(actor.role, "invoices.generate") ? row.remind_url : ""}
-          perms={{ bill: can(actor.role, "invoices.generate"), pay: can(actor.role, "payments.record"), write: can(actor.role, "customers.write") }}
+          perms={{ bill: can(actor.role, "invoices.generate"), pay: can(actor.role, "payments.record"), write: can(actor.role, "customers.write"), credit: can(actor.role, "credit.grant") }}
           customer={dialogCustomer(row)}
         />
       </div>
@@ -57,6 +58,19 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
         <Info label="Activated">{formatDate(row.activated_on)}</Info>
         <Info label="Expires">{formatDate(row.expires_on)}</Info>
       </div>
+      {row.dues_amount > 0 && (
+        <div className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+          <div className="font-semibold">Owes {formatMoney(row.dues_amount)} — service given before payment</div>
+          <ul className="mt-1 space-y-0.5 text-xs">
+            {row.dues.map((d) => (
+              <li key={d.invoice_no}>
+                {d.invoice_no}: {formatMoney(d.amount)} for {formatDate(d.period_from)} – {formatDate(d.period_to)}, promised by{" "}
+                <strong className={d.due_on < today ? "text-red-700 underline" : ""}>{formatDate(d.due_on)}</strong>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <section className="mb-8">
         <h2 className="mb-3 text-lg font-bold">Bills</h2>
@@ -80,13 +94,19 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
                     </div>
                     <div className="shrink-0 text-right">
                       <div className="font-bold tabular-nums">{formatMoney(i.amount, i.currency)}</div>
-                      <Badge tone={i.status === "paid" ? "green" : i.status === "void" ? "gray" : "amber"}>{i.status}</Badge>
+                      <InvoiceBadge i={i} />
                     </div>
                   </div>
                   {extras.length > 0 && <div className="mt-1.5 text-xs text-slate-500">Includes {extras.map((l) => `${l.label} ${l.amount < 0 ? "−" : "+"}${formatMoney(Math.abs(l.amount))}`).join(", ")}</div>}
                   {i.status === "unpaid" && can(actor.role, "invoices.void") && (
                     <div className="mt-2 flex justify-end">
-                      <ReasonButton action={voidInvoiceAction} payload={{ invoice_no: i.invoice_no }} label="Void" title={`Void ${i.invoice_no}`} description="The bill link will show VOID. The customer can be billed again." />
+                      <ReasonButton
+                        action={voidInvoiceAction}
+                        payload={{ invoice_no: i.invoice_no }}
+                        label={isDue(i) ? "Write off" : "Void"}
+                        title={isDue(i) ? `Write off ${i.invoice_no}` : `Void ${i.invoice_no}`}
+                        description={isDue(i) ? "The debt is cancelled and will not be collected. The service dates stay as they are." : "The bill link will show VOID. The customer can be billed again."}
+                      />
                     </div>
                   )}
                 </li>
@@ -121,11 +141,17 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
                       {billLines(i).length > 1 && <div className="text-xs text-slate-500">incl. {billLines(i).filter((l) => l.kind === "charge").map((l) => l.label).join(", ")}</div>}
                     </td>
                     <td>
-                      <Badge tone={i.status === "paid" ? "green" : i.status === "void" ? "gray" : "amber"}>{i.status}</Badge>
+                      <InvoiceBadge i={i} />
                     </td>
                     <td className="text-right">
                       {i.status === "unpaid" && can(actor.role, "invoices.void") && (
-                        <ReasonButton action={voidInvoiceAction} payload={{ invoice_no: i.invoice_no }} label="Void" title={`Void ${i.invoice_no}`} description="The bill link will show VOID. The customer can be billed again." />
+                        <ReasonButton
+                        action={voidInvoiceAction}
+                        payload={{ invoice_no: i.invoice_no }}
+                        label={isDue(i) ? "Write off" : "Void"}
+                        title={isDue(i) ? `Write off ${i.invoice_no}` : `Void ${i.invoice_no}`}
+                        description={isDue(i) ? "The debt is cancelled and will not be collected. The service dates stay as they are." : "The bill link will show VOID. The customer can be billed again."}
+                      />
                       )}
                     </td>
                   </tr>
@@ -244,4 +270,9 @@ function Info({ label, children }: { label: string; children: React.ReactNode })
       <div className="mt-1 text-sm font-semibold">{children}</div>
     </div>
   );
+}
+
+function InvoiceBadge({ i }: { i: { status: string; credit_activated_on: string } }) {
+  if (i.status === "unpaid" && i.credit_activated_on) return <Badge tone="red">owed · pay later</Badge>;
+  return <Badge tone={i.status === "paid" ? "green" : i.status === "void" ? "gray" : "amber"}>{i.status}</Badge>;
 }

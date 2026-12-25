@@ -11,28 +11,49 @@ export interface NavItem {
 
 const isActive = (path: string, href: string) => (href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`));
 
-/** Desktop: a row of links in the header. */
-export function Nav({ items }: { items: NavItem[] }) {
+/** Large screens: a fixed sidebar with every section. */
+export function Sidebar({ items, brand, tagline, user }: { items: NavItem[]; brand: string; tagline: string; user: { name: string; role: string } }) {
   const path = usePathname();
   return (
-    <nav className="hidden md:block" aria-label="Main">
-      <ul className="flex flex-wrap gap-1">
-        {items.map((it) => {
-          const active = isActive(path, it.href);
-          return (
-            <li key={it.href}>
-              <Link
-                href={it.href}
-                aria-current={active ? "page" : undefined}
-                className={`block rounded-lg px-3 py-2 text-sm font-medium transition ${active ? "bg-white/15 text-white" : "text-slate-300 hover:bg-white/10 hover:text-white"}`}
-              >
-                {it.label}
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-    </nav>
+    <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col bg-slate-950 text-slate-300 lg:flex" aria-label="Sidebar">
+      <div className="flex items-center gap-3 px-5 pt-6 pb-5">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-lg shadow-brand-900/40">
+          <Icon name="wifi" active />
+        </span>
+        <div className="min-w-0">
+          <div className="truncate text-[15px] font-bold text-white">{brand}</div>
+          <div className="truncate text-[11px] text-slate-400">{tagline || "Billing & customers"}</div>
+        </div>
+      </div>
+      <nav className="flex-1 overflow-y-auto px-3" aria-label="Main">
+        <ul className="space-y-0.5">
+          {items.map((it) => {
+            const active = isActive(path, it.href);
+            return (
+              <li key={it.href}>
+                <Link
+                  href={it.href}
+                  aria-current={active ? "page" : undefined}
+                  className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${active ? "bg-white/10 text-white" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}
+                >
+                  <span className={active ? "text-brand-100" : ""}>
+                    <Icon name={it.href} active={active} small />
+                  </span>
+                  {it.label}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+      <div className="m-3 rounded-xl bg-white/5 p-3">
+        <div className="truncate text-sm font-semibold text-white">{user.name}</div>
+        <div className="mb-2 text-xs text-slate-400 capitalize">{user.role}</div>
+        <form action="/api/auth/signout" method="post">
+          <button className="w-full rounded-lg border border-white/10 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-white/10">Sign out</button>
+        </form>
+      </div>
+    </aside>
   );
 }
 
@@ -58,7 +79,7 @@ export function MobileNav({ items, user }: { items: NavItem[]; user: { name: str
 
   return (
     <>
-      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden" aria-label="Main">
+      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden" aria-label="Main">
         <ul className="mx-auto grid max-w-md" style={{ gridTemplateColumns: `repeat(${primary.length + 1}, minmax(0, 1fr))` }}>
           {primary.map((it) => {
             const active = isActive(path, it.href);
@@ -86,7 +107,7 @@ export function MobileNav({ items, user }: { items: NavItem[]; user: { name: str
       </nav>
 
       {open && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 md:hidden" onClick={() => setOpen(false)} role="presentation">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 lg:hidden" onClick={() => setOpen(false)} role="presentation">
           <div role="dialog" aria-modal="true" aria-label="All sections" className="absolute inset-x-0 bottom-0 rounded-t-2xl bg-white p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-xl" onClick={(e) => e.stopPropagation()}>
             <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-slate-200" />
             <div className="mb-3 flex items-center justify-between">
@@ -136,11 +157,13 @@ const PATHS: Record<string, string> = {
   "/staff": "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0",
   "/settings": "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z",
   more: "M4 6h16M4 12h16M4 18h16",
+  wifi: "M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M2 9a15 15 0 0 1 20 0M12 19.5h.01",
+  filter: "M3 5h18l-7 8.5V19l-4 2v-7.5L3 5Z",
 };
 
-function Icon({ name, active }: { name: string; active?: boolean }) {
+export function Icon({ name, active, small }: { name: string; active?: boolean; small?: boolean }) {
   return (
-    <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={active ? 2.2 : 1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className={small ? "h-5 w-5" : "h-6 w-6"} fill="none" stroke="currentColor" strokeWidth={active ? 2.2 : 1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={PATHS[name] ?? PATHS.more} />
     </svg>
   );

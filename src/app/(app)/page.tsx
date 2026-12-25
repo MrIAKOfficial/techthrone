@@ -1,17 +1,31 @@
 import Link from "next/link";
 import { can } from "@/lib/auth/permissions";
+import {
+  analytics,
+  earliestDate,
+  METHOD_LABELS,
+  resolveFilters,
+  type RawFilters,
+} from "@/lib/domain/analytics";
 import { dashboardStats, needsAttention } from "@/lib/domain/derive";
 import { formatMoney } from "@/lib/format";
+import { EXPENSE_CATEGORIES, PAYMENT_METHODS } from "@/lib/schema";
 import { requireActor } from "@/lib/server/actor";
 import { businessTz } from "@/lib/server/deps";
 import { getSnapshot } from "@/lib/server/read";
 import { settingsOf } from "@/lib/snapshot";
-import { formatDate, formatMonth, monthOf, todayIn } from "@/lib/time";
-import { Badge, Notice, PageHeader, Stat } from "@/components/ui";
+import { formatDate, todayIn } from "@/lib/time";
+import { BarList, TrendChart } from "@/components/charts";
+import { Badge, Card, change, Notice, PageHeader, Stat } from "@/components/ui";
+import { DashboardFilters } from "./DashboardFilters";
 
-export default async function Dashboard({ searchParams }: { searchParams: Promise<{ denied?: string }> }) {
+export default async function Dashboard({
+  searchParams,
+}: {
+  searchParams: Promise<RawFilters & { denied?: string }>;
+}) {
   const actor = await requireActor("customers.read");
-  const { denied } = await searchParams;
+  const params = await searchParams;
   const snapshot = await getSnapshot();
   const settings = settingsOf(snapshot);
   const today = todayIn(businessTz());
@@ -20,25 +34,41 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     packages: snapshot.packages.map((r) => r.data),
     payments: snapshot.payments.map((r) => r.data),
     invoices: snapshot.invoices.map((r) => r.data),
+    expenses: snapshot.expenses.map((r) => r.data),
   };
   const s = dashboardStats(data, today);
   const attention = needsAttention(data.customers, data.invoices, today);
-  const money = (n: number) => formatMoney(n, settings.currency);
+  const currency = settings.currency;
+  const money = (n: number) => formatMoney(n, currency);
   const showMoney = can(actor.role, "reports.read");
+
+  const f = resolveFilters(params, today, earliestDate(data));
+  const a = showMoney ? analytics(data, f) : null;
+  const prev = a?.previousTotals ?? undefined;
 
   return (
     <>
-      <PageHeader title="Dashboard" subtitle={`Today is ${formatDate(today)} (${businessTz()})`} />
+      <PageHeader
+        title="Dashboard"
+        subtitle={`${formatDate(today)} · ${settings.brand_name}`}
+      />
 
-      {denied && <Notice tone="red">You do not have access to that page.</Notice>}
+      {params.denied && (
+        <Notice tone="red">You do not have access to that page.</Notice>
+      )}
       {snapshot.missingTabs.length > 0 && (
         <Notice tone="red">
-          The workbook is missing tabs: {snapshot.missingTabs.join(", ")}. Run <code>npm run setup:workbook</code>.
+          The workbook is missing tabs: {snapshot.missingTabs.join(", ")}. Run{" "}
+          <code>npm run setup:workbook</code>.
         </Notice>
       )}
       {snapshot.issues.length > 0 && (
         <Notice>
-          <strong>{snapshot.issues.length} data issue{snapshot.issues.length === 1 ? "" : "s"} in the sheet</strong> (usually a cell edited by hand):
+          <strong>
+            {snapshot.issues.length} data issue
+            {snapshot.issues.length === 1 ? "" : "s"} in the sheet
+          </strong>{" "}
+          (usually a cell edited by hand):
           <ul className="mt-1 list-disc pl-5">
             {snapshot.issues.slice(0, 5).map((i, n) => (
               <li key={n}>
@@ -49,46 +79,405 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </Notice>
       )}
 
+      {/* Operations at a glance: always "now", unaffected by the filters. */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Active customers" value={s.activeCustomers} href="/customers?chip=active" tone="green" />
-        <Stat label="Expiring this week" value={s.expiringThisWeek} href="/customers?chip=w1" tone={s.expiringThisWeek ? "amber" : undefined} />
-        <Stat label="Expired" value={s.expired} href="/customers?chip=expired" tone={s.expired ? "red" : undefined} />
-        <Stat label="Unpaid bills" value={s.unpaidBills} href="/customers?chip=unpaid" tone={s.unpaidBills ? "amber" : undefined} />
+        <Stat
+          label="Active customers"
+          value={s.activeCustomers}
+          href="/customers?chip=active"
+          hint={`${data.customers.length} total`}
+        />
+        <Stat
+          label="Expiring this week"
+          value={s.expiringThisWeek}
+          href="/customers?chip=w1"
+          tone={s.expiringThisWeek ? "amber" : undefined}
+        />
+        <Stat
+          label="Expired"
+          value={s.expired}
+          href="/customers?chip=expired"
+          tone={s.expired ? "red" : undefined}
+        />
+        <Stat
+          label="Unpaid bills"
+          value={s.unpaidBills}
+          href="/customers?chip=unpaid"
+          tone={s.unpaidBills ? "amber" : undefined}
+        />
       </div>
-
-      {showMoney && (
-        <>
-          <h2 className="mt-7 mb-3 text-sm font-semibold tracking-wide text-slate-500 uppercase">Monthly run-rate (active customers)</h2>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <Stat label="Recurring revenue" value={money(s.mrr)} hint="Per month" />
-            <Stat label="Cost to parent companies" value={money(s.monthlyCost)} />
-            <Stat label="Profit" value={money(s.monthlyProfit)} tone="green" />
+      {s.duesAmount > 0 && (
+        <Link
+          href="/customers?chip=dues"
+          className="card mt-3 flex items-center justify-between gap-3 border-red-200 bg-red-50 p-4 transition hover:border-red-400"
+        >
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-red-700">
+              Outstanding dues (pay later)
+            </div>
+            <div className="text-sm text-red-800">
+              {s.duesCustomers} customer{s.duesCustomers === 1 ? "" : "s"} using
+              service before paying
+            </div>
           </div>
-          <h2 className="mt-7 mb-3 text-sm font-semibold tracking-wide text-slate-500 uppercase">{formatMonth(monthOf(today))}</h2>
-          <div className="grid grid-cols-2 gap-3">
-            <Stat label="Collected" value={money(s.collectedThisMonth)} href={`/payments?month=${monthOf(today)}`} />
-            <Stat label="Profit booked" value={money(s.profitBookedThisMonth)} tone="green" />
+          <div className="shrink-0 text-xl font-bold whitespace-nowrap text-red-700 tabular-nums sm:text-2xl">
+            {money(s.duesAmount)}
+          </div>
+        </Link>
+      )}
+
+      {a && (
+        <>
+          <div className="mt-8 mb-3 flex flex-wrap items-baseline justify-between gap-x-3">
+            <h2 className="text-lg font-bold tracking-tight">
+              Profit &amp; expenses
+            </h2>
+            <span className="text-sm text-slate-500">{a.rangeLabel}</span>
+          </div>
+          <DashboardFilters
+            current={{
+              preset: f.preset,
+              from: f.from,
+              to: f.to,
+              pkg: f.package_id,
+              area: f.area,
+              method: f.method,
+              cat: f.category,
+              parent: f.includeParent,
+            }}
+            options={{
+              packages: data.packages.map((p) => ({
+                id: p.package_id,
+                name: p.package_name,
+              })),
+              areas: [
+                ...new Set(data.customers.map((c) => c.area).filter(Boolean)),
+              ].sort(),
+              methods: PAYMENT_METHODS.map((m) => ({
+                id: m,
+                name: METHOD_LABELS[m] ?? m,
+              })),
+              categories: EXPENSE_CATEGORIES.map((c) => ({
+                id: c,
+                name: c.replace("_", " ").replace(/^./, (x) => x.toUpperCase()),
+              })),
+            }}
+          />
+
+          {a.expensesFiltered === "none" && (
+            <Notice tone="blue">
+              Expenses are not tied to an area, so they are left out while an
+              area is selected. Net profit here is profit before expenses.
+            </Notice>
+          )}
+
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className="col-span-2 lg:col-span-1">
+              <Stat
+                emphasis
+                label="Net profit"
+                value={money(a.totals.netProfit)}
+                tone={a.totals.netProfit < 0 ? "red" : "green"}
+                hint={
+                  a.margin !== null
+                    ? `${Math.round(a.margin * 100)}% of collections`
+                    : "Gross profit − expenses"
+                }
+                delta={{
+                  change: change(a.totals.netProfit, prev?.netProfit),
+                  good: "up",
+                }}
+              />
+            </div>
+            <Stat
+              label="Collected"
+              value={money(a.totals.collected)}
+              hint={`${a.totals.payments} payment${a.totals.payments === 1 ? "" : "s"} · ${a.customersPaid} customer${a.customersPaid === 1 ? "" : "s"}`}
+              href={`/payments?month=${f.to.slice(0, 7)}`}
+              delta={{
+                change: change(a.totals.collected, prev?.collected),
+                good: "up",
+              }}
+            />
+            <Stat
+              label="Gross profit"
+              value={money(a.totals.grossProfit)}
+              hint={`After ${money(a.totals.packageCost)} package cost`}
+              delta={{
+                change: change(a.totals.grossProfit, prev?.grossProfit),
+                good: "up",
+              }}
+            />
+            <div className="col-span-2 lg:col-span-1">
+              <Stat
+                label="Expenses"
+                value={money(a.totals.expenses)}
+                tone={a.totals.expenses ? "amber" : undefined}
+                href="/expenses"
+                hint={
+                  !f.includeParent && a.totals.parentCompanyExpenses
+                    ? `+ ${money(a.totals.parentCompanyExpenses)} parent bills (in package cost)`
+                    : "Deducted from profit"
+                }
+                delta={{
+                  change: change(a.totals.expenses, prev?.expenses),
+                  good: "down",
+                }}
+              />
+            </div>
+          </div>
+
+          {/* The profit equation, spelled out. */}
+          <div className="card mt-3 overflow-x-auto px-4 py-3 text-sm">
+            <div className="flex min-w-max items-center gap-2 text-slate-600 tabular-nums">
+              <span>
+                Collected{" "}
+                <strong className="text-slate-900">
+                  {money(a.totals.collected)}
+                </strong>
+              </span>
+              <span className="text-slate-400">−</span>
+              <span>
+                Package cost{" "}
+                <strong className="text-slate-900">
+                  {money(a.totals.packageCost)}
+                </strong>
+              </span>
+              <span className="text-slate-400">−</span>
+              <span>
+                Expenses{" "}
+                <strong className="text-slate-900">
+                  {money(a.totals.expenses)}
+                </strong>
+              </span>
+              <span className="text-slate-400">=</span>
+              <span>
+                Net{" "}
+                <strong
+                  className={
+                    a.totals.netProfit < 0 ? "text-red-700" : "text-emerald-700"
+                  }
+                >
+                  {money(a.totals.netProfit)}
+                </strong>
+              </span>
+            </div>
+          </div>
+
+          <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Stat
+              label="Bills issued"
+              value={a.billsIssued}
+              hint={`${a.billsPaid} paid`}
+            />
+            <Stat
+              label="Collection rate"
+              value={
+                a.collectionRate === null
+                  ? "—"
+                  : `${Math.round(a.collectionRate * 100)}%`
+              }
+              hint="Bills in range that are paid"
+            />
+            <Stat
+              label="New customers"
+              value={a.newCustomers}
+              href="/customers"
+            />
+            <Stat
+              label="Owed (pay later)"
+              value={money(a.dues.amount)}
+              tone={a.dues.amount ? "red" : undefined}
+              hint={`${a.dues.customers} customer${a.dues.customers === 1 ? "" : "s"}, as of today`}
+            />
+          </div>
+
+          <Card className="mt-3" title={`Trend by ${a.granularity}`}>
+            <TrendChart
+              currency={currency}
+              granularity={a.granularity}
+              points={a.buckets.map((b) => ({
+                key: b.key,
+                label: b.label,
+                range:
+                  b.from === b.to
+                    ? formatDate(b.from)
+                    : `${formatDate(b.from)} – ${formatDate(b.to)}`,
+                collected: b.collected,
+                packageCost: b.packageCost,
+                grossProfit: b.grossProfit,
+                expenses: b.expenses,
+                netProfit: b.netProfit,
+              }))}
+            />
+          </Card>
+
+          <div className="mt-3 grid gap-3 lg:grid-cols-2">
+            <Card title="Collected by package">
+              <BarList
+                currency={currency}
+                empty="No payments in this range."
+                items={a.byPackage.map((x) => ({
+                  key: x.key,
+                  label: x.label,
+                  amount: x.amount,
+                  sub: `${x.count} payment${x.count === 1 ? "" : "s"} · profit ${money(x.profit ?? 0)}`,
+                }))}
+              />
+            </Card>
+            <Card
+              title="Expenses by type"
+              action={
+                <Link
+                  href="/expenses"
+                  className="text-xs font-semibold text-brand-600 hover:underline"
+                >
+                  Add expense
+                </Link>
+              }
+            >
+              <BarList
+                color="series-2"
+                currency={currency}
+                empty="No expenses in this range."
+                items={a.byCategory.map((x) => ({
+                  key: x.key,
+                  label: x.label,
+                  amount: x.amount,
+                  sub: `${x.count} entr${x.count === 1 ? "y" : "ies"}${x.key === "parent_company" && !f.includeParent ? " · not deducted (already in package cost)" : ""}`,
+                }))}
+              />
+            </Card>
+            <Card title="Collected by area">
+              <BarList
+                currency={currency}
+                empty="No payments in this range."
+                items={a.byArea.map((x) => ({
+                  key: x.key,
+                  label: x.label,
+                  amount: x.amount,
+                  sub: `profit ${money(x.profit ?? 0)}`,
+                }))}
+              />
+            </Card>
+            <Card title="Collected by method">
+              <BarList
+                currency={currency}
+                empty="No payments in this range."
+                items={a.byMethod.map((x) => ({
+                  key: x.key,
+                  label: x.label,
+                  amount: x.amount,
+                  sub: `${x.count} payment${x.count === 1 ? "" : "s"}`,
+                }))}
+              />
+            </Card>
+          </div>
+
+          <Card
+            className="mt-3"
+            title="Latest money in and out"
+            action={
+              <Link
+                href="/reports"
+                className="text-xs font-semibold text-brand-600 hover:underline"
+              >
+                Monthly reports
+              </Link>
+            }
+          >
+            {a.recent.length === 0 ? (
+              <p className="py-4 text-center text-sm text-slate-400">
+                Nothing in this range.
+              </p>
+            ) : (
+              <ul className="-mx-4 divide-y divide-slate-100 sm:-mx-5">
+                {a.recent.map((r) => (
+                  <li key={r.id}>
+                    <Link
+                      href={r.href ?? "#"}
+                      className="flex items-center gap-3 px-4 py-2.5 hover:bg-slate-50 sm:px-5"
+                    >
+                      <span
+                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold ${r.kind === "payment" ? "bg-emerald-50 text-emerald-700" : "bg-orange-50 text-orange-700"}`}
+                        aria-hidden="true"
+                      >
+                        {r.kind === "payment" ? "↓" : "↑"}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-medium capitalize">
+                          {r.label}
+                        </div>
+                        <div className="truncate text-xs text-slate-500">
+                          {formatDate(r.date)} · {r.detail}
+                        </div>
+                      </div>
+                      <span
+                        className={`shrink-0 text-sm font-semibold whitespace-nowrap tabular-nums ${r.amount < 0 ? "text-slate-900" : "text-emerald-700"}`}
+                      >
+                        {r.amount < 0 ? money(r.amount) : `+${money(r.amount)}`}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+
+          <h2 className="mt-8 mb-3 text-lg font-bold tracking-tight">
+            Monthly run-rate
+          </h2>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <Stat
+              label="Recurring revenue"
+              value={money(s.mrr)}
+              hint="Active customers, per month"
+            />
+            <Stat
+              label="Cost to parent companies"
+              value={money(s.monthlyCost)}
+              hint="Per month"
+            />
+            <Stat
+              label="Profit before expenses"
+              value={money(s.monthlyProfit)}
+              tone="green"
+              hint="Per month"
+            />
           </div>
         </>
       )}
 
-      <h2 className="mt-7 mb-3 text-sm font-semibold tracking-wide text-slate-500 uppercase">Needs attention</h2>
+      <h2 className="mt-8 mb-3 text-lg font-bold tracking-tight">
+        Needs attention
+      </h2>
       {attention.length === 0 ? (
-        <div className="card px-4 py-6 text-center text-sm text-slate-500">Nothing urgent. 🎉</div>
+        <div className="card px-4 py-6 text-center text-sm text-slate-500">
+          Nothing urgent.
+        </div>
       ) : (
-        <ul className="card divide-y divide-slate-100">
-          {attention.slice(0, 25).map((a) => (
-            <li key={a.customerId}>
-              <Link href={`/customers/${encodeURIComponent(a.customerId)}`} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50">
+        <ul className="card divide-y divide-slate-100 overflow-hidden">
+          {attention.slice(0, 25).map((x) => (
+            <li key={x.customerId}>
+              <Link
+                href={`/customers/${encodeURIComponent(x.customerId)}`}
+                className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50"
+              >
                 <div className="min-w-0">
-                  <div className="truncate font-medium">{a.name}</div>
-                  <div className="text-xs text-slate-500">{a.customerId}</div>
+                  <div className="truncate font-medium">{x.name}</div>
+                  <div className="text-xs text-slate-500">{x.customerId}</div>
                 </div>
-                <Badge tone={a.severity === "high" ? "red" : "amber"}>{a.reason}</Badge>
+                <Badge tone={x.severity === "high" ? "red" : "amber"}>
+                  {x.reason}
+                </Badge>
               </Link>
             </li>
           ))}
-          {attention.length > 25 && <li className="px-4 py-2 text-center text-xs text-slate-500">and {attention.length - 25} more</li>}
+          {attention.length > 25 && (
+            <li className="px-4 py-2 text-center text-xs text-slate-500">
+              and {attention.length - 25} more
+            </li>
+          )}
         </ul>
       )}
     </>

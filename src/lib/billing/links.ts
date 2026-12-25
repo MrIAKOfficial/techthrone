@@ -51,7 +51,15 @@ export function billMessage(s: SettingsMap, c: Pick<Customer, "name">, inv: Invo
   ].join("\n");
 }
 
-export function reminderMessage(s: SettingsMap, c: Pick<Customer, "name">, daysLeft: number | null, open: Invoice | undefined, url: string | null): string {
+export function reminderMessage(
+  s: SettingsMap,
+  c: Pick<Customer, "name">,
+  daysLeft: number | null,
+  open: Invoice | undefined,
+  url: string | null,
+  dues: Pick<Invoice, "invoice_no" | "amount" | "due_on">[] = [],
+): string {
+  const owed = dues.reduce((sum, d) => sum + d.amount, 0);
   const status =
     daysLeft === null
       ? "Your connection is not active yet."
@@ -64,7 +72,17 @@ export function reminderMessage(s: SettingsMap, c: Pick<Customer, "name">, daysL
     status,
     ...(open && url
       ? [`Bill ${open.invoice_no}: ${formatMoney(open.amount, open.currency || s.currency)}, due ${formatDate(open.due_on)}.`, url]
-      : [`Please renew to stay connected.`]),
+      : owed
+        ? []
+        : [`Please renew to stay connected.`]),
+    ...(owed
+      ? [
+          ``,
+          `*Outstanding dues: ${formatMoney(owed, s.currency)}*`,
+          ...dues.map((d) => `• ${d.invoice_no}: ${formatMoney(d.amount, s.currency)}, promised by ${formatDate(d.due_on)}`),
+          `Your service was activated before payment. Please clear the dues.`,
+        ]
+      : []),
     ...payLines(s),
     ``,
     `Thank you — ${s.brand_name}`,

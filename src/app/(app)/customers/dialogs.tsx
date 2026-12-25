@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { recordPaymentAction, sendBillAction, setCustomerStatusAction, type SendBillResult } from "@/app/actions";
+import { activateOnCreditAction, recordPaymentAction, sendBillAction, setCustomerStatusAction, type SendBillResult } from "@/app/actions";
 import { FormError, Modal } from "@/components/Modal";
 import { formToObject, useAction } from "@/components/hooks";
 import { chargesTotal, MAX_CHARGES, parseCharges, type Charge } from "@/lib/billing/charges";
@@ -10,7 +10,7 @@ import { cycleLabel, nextPeriod } from "@/lib/domain/derive";
 import type { DialogCustomer } from "@/lib/domain/views";
 import { formatMoney } from "@/lib/format";
 import { PAYMENT_METHODS } from "@/lib/schema";
-import { formatDate } from "@/lib/time";
+import { addDays, formatDate } from "@/lib/time";
 
 export type { DialogCustomer };
 
@@ -193,14 +193,40 @@ function MoneyInput({ value, onChange, label }: { value: string; onChange: (v: s
   );
 }
 
+type PayTarget = { key: string; invoice_no: string; label: string; detail: string; amount: number; renews: boolean; period: { from: string; to: string } };
+
 export function PaymentDialog({ customer, today, onClose }: { customer: DialogCustomer; today: string; onClose: () => void }) {
   const router = useRouter();
   const { run, pending, error } = useAction(recordPaymentAction);
   const [done, setDone] = useState<string | null>(null);
-  const period = customer.open_invoice_no
+
+  // What the money can be for: each outstanding due (oldest first), then the renewal.
+  const renewal = customer.open_invoice_no
     ? { from: customer.open_period_from, to: customer.open_period_to }
     : nextPeriod(customer.expires_on, today, customer, customer.billing_day);
-  const amount = customer.open_invoice_no ? customer.open_invoice_amount : customer.sell_price;
+  const targets: PayTarget[] = [
+    ...customer.dues.map((d) => ({
+      key: d.invoice_no,
+      invoice_no: d.invoice_no,
+      label: `Dues ${d.invoice_no}`,
+      detail: `Service already given ${formatDate(d.period_from)} – ${formatDate(d.period_to)} · promised by ${formatDate(d.due_on)}`,
+      amount: d.amount,
+      renews: false,
+      period: { from: d.period_from, to: d.period_to },
+    })),
+    {
+      key: "renewal",
+      invoice_no: customer.open_invoice_no,
+      label: customer.open_invoice_no ? `Bill ${customer.open_invoice_no}` : "Next month",
+      detail: `${customer.open_invoice_no ? "" : "A bill is created and paid together · "}activates ${formatDate(renewal.from)} → ${formatDate(renewal.to)}`,
+      amount: customer.open_invoice_no ? customer.open_invoice_amount : customer.sell_price,
+      renews: true,
+      period: renewal,
+    },
+  ];
+  const [targetKey, setTargetKey] = useState(targets[0]!.key);
+  const target = targets.find((t) => t.key === targetKey) ?? targets[0]!;
+  const [amount, setAmount] = useState(String(target.amount));
 
   return (
     <Modal open onClose={onClose} title={`Record payment — ${customer.name}`}>
@@ -217,24 +243,57 @@ export function PaymentDialog({ customer, today, onClose }: { customer: DialogCu
           onSubmit={(e) => {
             e.preventDefault();
             const v = formToObject(e.currentTarget);
-            run({ ...v, customer_id: customer.customer_id, invoice_no: customer.open_invoice_no }, (r) => {
-              setDone(`Saved ${r.payment.payment_id}. Service now runs until ${formatDate(r.customer.expires_on)}.`);
+            run({ ...v, customer_id: customer.customer_id, invoice_no: target.invoice_no }, (r) => {
+              setDone(
+                target.renews
+                  ? `Saved ${r.payment.payment_id}. Service now runs until ${formatDate(r.customer.expires_on)}.`
+                  : `Saved ${r.payment.payment_id}. Dues ${r.invoice.invoice_no} are cleared; service dates unchanged.`,
+              );
               router.refresh();
             });
           }}
         >
           <FormError error={error} />
-          <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
-            {customer.open_invoice_no ? `Bill ${customer.open_invoice_no}` : "No open bill — one will be created and paid together"}.
-            <br />
-            Activates <strong>{formatDate(period.from)}</strong> → <strong>{formatDate(period.to)}</strong>
-          </div>
+          {targets.length > 1 ? (
+            <fieldset>
+              <legend className="label">What is this payment for?</legend>
+              <div className="space-y-2">
+                {targets.map((t) => (
+                  <label key={t.key} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 ${t.key === target.key ? "border-brand-500 bg-brand-50" : "border-slate-200"}`}>
+                    <input
+                      type="radio"
+                      name="_target"
+                      className="mt-1"
+                      checked={t.key === target.key}
+                      onChange={() => {
+                        setTargetKey(t.key);
+                        setAmount(String(t.amount));
+                      }}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex justify-between gap-2 text-sm font-semibold">
+                        <span>{t.label}</span>
+                        <span className="tabular-nums">{formatMoney(t.amount)}</span>
+                      </span>
+                      <span className="block text-xs text-slate-500">{t.detail}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          ) : (
+            <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
+              {customer.open_invoice_no ? `Bill ${customer.open_invoice_no}` : "No open bill — one will be created and paid together"}.
+              <br />
+              Activates <strong>{formatDate(target.period.from)}</strong> → <strong>{formatDate(target.period.to)}</strong>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="label" htmlFor="amount">
                 Amount (Rs)
               </label>
-              <input id="amount" name="amount" className="input" inputMode="numeric" pattern="[0-9]*" defaultValue={amount} required />
+              <input id="amount" name="amount" className="input" inputMode="numeric" pattern="[0-9]*" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} required />
             </div>
             <div>
               <label className="label" htmlFor="method">
@@ -263,6 +322,72 @@ export function PaymentDialog({ customer, today, onClose }: { customer: DialogCu
           </div>
           <button className="btn-primary w-full py-3" disabled={pending}>
             {pending ? "Saving…" : "Record payment"}
+          </button>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
+/**
+ * "Activate now, pay later": the customer's next term starts today (or when
+ * the current one ends) and the bill stays open as an outstanding due.
+ */
+export function CreditDialog({ customer, today, onClose }: { customer: DialogCustomer; today: string; onClose: () => void }) {
+  const router = useRouter();
+  const { run, pending, error } = useAction(activateOnCreditAction);
+  const [done, setDone] = useState<string | null>(null);
+  const period = customer.open_invoice_no
+    ? { from: customer.open_period_from, to: customer.open_period_to }
+    : nextPeriod(customer.expires_on, today, customer, customer.billing_day);
+  const amount = customer.open_invoice_no ? customer.open_invoice_amount : customer.sell_price;
+  const owed = customer.dues.reduce((s, d) => s + d.amount, 0);
+
+  return (
+    <Modal open onClose={onClose} title={`Activate now, pay later — ${customer.name}`}>
+      {done ? (
+        <div className="space-y-4">
+          <p className="rounded-lg bg-emerald-50 px-3 py-3 text-sm text-emerald-800">{done}</p>
+          <button className="btn-primary w-full" onClick={onClose}>
+            Done
+          </button>
+        </div>
+      ) : (
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            run({ ...formToObject(e.currentTarget), customer_id: customer.customer_id }, (r) => {
+              setDone(`Service active until ${formatDate(r.customer.expires_on)}. ${r.invoice.invoice_no} (${formatMoney(r.invoice.amount)}) is now outstanding, promised by ${formatDate(r.invoice.due_on)}.`);
+              router.refresh();
+            });
+          }}
+        >
+          <FormError error={error} />
+          <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
+            Starts service <strong>{formatDate(period.from)}</strong> → <strong>{formatDate(period.to)}</strong> now, without a payment.{" "}
+            {customer.open_invoice_no ? `Bill ${customer.open_invoice_no}` : "A bill"} for <strong>{formatMoney(amount)}</strong> stays open as dues until it is paid.
+            {!customer.open_invoice_no && <span className="block text-xs text-slate-500">To add charges first, use Send bill, then come back here.</span>}
+          </div>
+          {owed > 0 && (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              Already owes <strong>{formatMoney(owed)}</strong> from {customer.dues.length} earlier month{customer.dues.length === 1 ? "" : "s"}.
+            </p>
+          )}
+          <div>
+            <label className="label" htmlFor="due_on">
+              Promised payment date
+            </label>
+            <input id="due_on" name="due_on" type="date" className="input" min={today} defaultValue={addDays(today, 7)} required />
+          </div>
+          <div>
+            <label className="label" htmlFor="creason">
+              Reason
+            </label>
+            <input id="creason" name="reason" className="input" required minLength={3} maxLength={500} placeholder="e.g. liability — will pay after salary" />
+          </div>
+          <button className="btn-primary w-full py-3" disabled={pending}>
+            {pending ? "Activating…" : "Activate service now"}
           </button>
         </form>
       )}

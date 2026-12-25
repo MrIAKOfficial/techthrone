@@ -1,7 +1,7 @@
 import type { BillingCycle, Customer, Invoice } from "@/lib/schema";
 import type { Snapshot, SettingsMap } from "@/lib/snapshot";
 import { billUrl, reminderMessage, waLink } from "@/lib/billing/links";
-import { daysLeft, expiryLabel } from "./derive";
+import { daysLeft, expiryLabel, isDue, isOpenBill } from "./derive";
 
 /** One customer as the Customers screen shows it (and as the joined CSV exports it). */
 export interface CustomerRow extends Customer {
@@ -18,7 +18,18 @@ export interface CustomerRow extends Customer {
   open_extra_charges: string;
   billing_cycle: BillingCycle;
   duration_days: number;
+  dues: DueBill[];
+  dues_amount: number;
   remind_url: string;
+}
+
+/** A pay-later bill: service given, payment owed. */
+export interface DueBill {
+  invoice_no: string;
+  amount: number;
+  period_from: string;
+  period_to: string;
+  due_on: string;
 }
 
 /** What the send-bill / payment / status dialogs need about one customer. */
@@ -39,6 +50,7 @@ export interface DialogCustomer {
   open_period_to: string;
   open_package_amount: number;
   open_extra_charges: string;
+  dues: DueBill[];
 }
 
 export function dialogCustomer(r: CustomerRow): DialogCustomer {
@@ -59,18 +71,24 @@ export function dialogCustomer(r: CustomerRow): DialogCustomer {
     open_period_to: r.open_period_to,
     open_package_amount: r.open_package_amount,
     open_extra_charges: r.open_extra_charges,
+    dues: r.dues,
   };
 }
 
 export function customerRows(snapshot: Snapshot, today: string, origin: string, settings: SettingsMap): CustomerRow[] {
   const pkgs = new Map(snapshot.packages.map((p) => [p.data.package_id, p.data]));
   const open = new Map<string, Invoice>();
-  for (const i of snapshot.invoices) if (i.data.status === "unpaid") open.set(i.data.customer_id, i.data);
+  const dues = new Map<string, DueBill[]>();
+  for (const { data: i } of snapshot.invoices) {
+    if (isOpenBill(i)) open.set(i.customer_id, i);
+    else if (isDue(i)) dues.set(i.customer_id, [...(dues.get(i.customer_id) ?? []), { invoice_no: i.invoice_no, amount: i.amount, period_from: i.period_from, period_to: i.period_to, due_on: i.due_on }]);
+  }
   return snapshot.customers.map(({ data: c }) => {
     const d = daysLeft(c.expires_on, today);
     const inv = open.get(c.customer_id);
     const url = inv ? billUrl(origin, inv) : null;
     const pkg = pkgs.get(c.package_id);
+    const owed = (dues.get(c.customer_id) ?? []).sort((a, b) => a.period_from.localeCompare(b.period_from));
     return {
       ...c,
       days_left: d,
@@ -86,7 +104,9 @@ export function customerRows(snapshot: Snapshot, today: string, origin: string, 
       open_extra_charges: inv?.extra_charges ?? "",
       billing_cycle: pkg?.billing_cycle ?? "monthly",
       duration_days: pkg?.duration_days ?? 30,
-      remind_url: c.whatsapp ? waLink(c.whatsapp, reminderMessage(settings, c, d, inv, url)) : "",
+      dues: owed,
+      dues_amount: owed.reduce((s, x) => s + x.amount, 0),
+      remind_url: c.whatsapp ? waLink(c.whatsapp, reminderMessage(settings, c, d, inv, url, owed)) : "",
     };
   });
 }
