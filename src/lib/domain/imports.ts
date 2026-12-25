@@ -7,6 +7,7 @@ import { ACCOUNT_STATUSES, CONNECTION_TYPES, Customers, columnsOf, type Customer
 import { encodeRow, headerRow } from "@/lib/sheets/codec";
 import type { Row, Snapshot } from "@/lib/snapshot";
 import { isIsoDate, timestampIn, todayIn } from "@/lib/time";
+import { insertOldDues } from "./billing";
 
 /**
  * Two-phase customer import (brief §10). previewImport is pure and writes
@@ -28,19 +29,23 @@ export interface ImportRowResult {
   reason?: string;
   changes?: string[];
   data?: Customer;
+  /** Old dues to add as a dues bill (previous_dues column). */
+  dues?: { amount: number; months: number; since: string };
 }
 
 export interface ImportPlan {
   rows: ImportRowResult[];
   counts: Record<ImportAction, number>;
   columns: string[];
+  /** Old dues the import will add: number of customers and total amount. */
+  dues: { count: number; amount: number };
 }
 
 const EDITABLE = ["name", "whatsapp", "email", "address", "area", "package_id", "connection_type", "activated_on", "expires_on", "account_status", "joined_on", "notes"] as const;
 const DATE_FIELDS = new Set(["activated_on", "expires_on", "joined_on"]);
-const ALIASES: Record<string, string> = { monthly_bill: "monthly_price", custom_price: "monthly_price", price: "monthly_price", package: "package_id", package_name: "package_id", phone: "whatsapp", mobile: "whatsapp", status: "account_status" };
+const ALIASES: Record<string, string> = { opening_balance: "previous_dues", dues: "previous_dues", balance: "previous_dues", arrears: "previous_dues", monthly_bill: "monthly_price", custom_price: "monthly_price", price: "monthly_price", package: "package_id", package_name: "package_id", phone: "whatsapp", mobile: "whatsapp", status: "account_status" };
 
-export function planImport(csv: string, snapshot: Pick<Snapshot, "customers" | "packages">, today: string): ImportPlan {
+export function planImport(csv: string, snapshot: Pick<Snapshot, "customers" | "packages"> & Partial<Pick<Snapshot, "invoices">>, today: string): ImportPlan {
   const table = parseCsv(csv);
   if (table.length < 2) throw invalid("The file has no data rows. The first row must be the column headers.");
   if (table.length - 1 > MAX_IMPORT_ROWS) throw invalid(`At most ${MAX_IMPORT_ROWS} rows per import.`);
@@ -144,6 +149,25 @@ export function planImport(csv: string, snapshot: Pick<Snapshot, "customers" | "
     }
     const price = priceRaw ? Number(priceRaw) : undefined;
 
+    // Old dues: an amount already owed, with how many months of service it covers and since when.
+    const duesRaw = (raw.previous_dues ?? "").replace(/[,\s]|rs\.?|pkr/gi, "");
+    if (duesRaw && !/^\d{1,8}$/.test(duesRaw)) {
+      reject(`previous_dues "${raw.previous_dues}" must be a whole number of rupees`);
+      continue;
+    }
+    const monthsRaw = raw.dues_months ?? "";
+    if (monthsRaw && !(/^\d{1,2}$/.test(monthsRaw) && Number(monthsRaw) <= 36)) {
+      reject(`dues_months "${monthsRaw}" must be 0 to 36`);
+      continue;
+    }
+    const sinceRaw = raw.dues_since ?? "";
+    if (sinceRaw && (!isIsoDate(sinceRaw) || sinceRaw > today)) {
+      reject(`dues_since "${sinceRaw}" must be a past date as YYYY-MM-DD`);
+      continue;
+    }
+    const duesAmount = duesRaw ? Number(duesRaw) : 0;
+    const dues = duesAmount > 0 ? { amount: duesAmount, months: monthsRaw ? Number(monthsRaw) : 1, since: sinceRaw || today } : undefined;
+
     const incoming: Partial<Record<(typeof EDITABLE)[number], string>> = {};
     for (const f of EDITABLE) {
       if (!(f in raw) || raw[f] === "") continue; // blank keeps the existing value
@@ -151,11 +175,16 @@ export function planImport(csv: string, snapshot: Pick<Snapshot, "customers" | "
     }
 
     if (existing) {
-      const merged = { ...existing, ...incoming, ...(price !== undefined ? { monthly_price: price } : {}) } as Customer;
+      // Importing the same file again must not add the same dues twice.
+      const already =
+        !!dues && (snapshot.invoices ?? []).some((i) => i.data.customer_id === existing.customer_id && !!i.data.cost && i.data.amount === dues.amount && i.data.period_from === dues.since && i.data.status !== "void");
+      const addDues = dues && !already ? dues : undefined;
+      const merged = { ...existing, ...incoming, ...(price !== undefined ? { monthly_price: price } : {}), ...(addDues ? { bill_status: "unpaid" as const } : {}) } as Customer;
       const next: Customer =
         incoming.expires_on && incoming.expires_on !== existing.expires_on ? { ...merged, billing_day: Number(incoming.expires_on.slice(8, 10)) } : merged;
       const changes: string[] = EDITABLE.filter((f) => next[f] !== existing[f]);
       if (next.monthly_price !== existing.monthly_price) changes.push("monthly_price");
+      if (addDues) changes.push("previous_dues");
       if (next.activated_on && next.expires_on && next.expires_on < next.activated_on) {
         reject("expires_on is before activated_on");
         continue;
@@ -167,8 +196,11 @@ export function planImport(csv: string, snapshot: Pick<Snapshot, "customers" | "
         action: changes.length ? "update" : "unchanged",
         customer_id: existing.customer_id,
         name: next.name,
-        changes: changes.map((f) => `${f}: ${existing[f as keyof Customer] || "—"} → ${next[f as keyof Customer] || "—"}`),
+        changes: changes.map((f) =>
+          f === "previous_dues" ? `adds dues ${addDues!.amount.toLocaleString("en-US")} (${addDues!.months} mo since ${addDues!.since})` : `${f}: ${existing[f as keyof Customer] || "—"} → ${next[f as keyof Customer] || "—"}`,
+        ),
         data: next,
+        dues: addDues,
       });
     } else {
       if (!incoming.name) {
@@ -194,7 +226,7 @@ export function planImport(csv: string, snapshot: Pick<Snapshot, "customers" | "
         connection_type: incoming.connection_type ?? "",
         activated_on: incoming.activated_on ?? "",
         expires_on: incoming.expires_on ?? "",
-        bill_status: "paid",
+        bill_status: dues ? "unpaid" : "paid",
         last_invoice_no: "",
         account_status: (incoming.account_status as Customer["account_status"]) ?? "active",
         joined_on: incoming.joined_on ?? today,
@@ -210,13 +242,14 @@ export function planImport(csv: string, snapshot: Pick<Snapshot, "customers" | "
       }
       if (id) seenIds.add(id);
       seenWa.add(wa);
-      results.push({ line, action: "create", customer_id: id || "(new)", name: data.name, data });
+      results.push({ line, action: "create", customer_id: id || "(new)", name: data.name, data, dues });
     }
   }
 
   const counts = { create: 0, update: 0, unchanged: 0, reject: 0 } as Record<ImportAction, number>;
   for (const r of results) counts[r.action]++;
-  return { rows: results, counts, columns: header };
+  const withDues = results.filter((r) => r.dues);
+  return { rows: results, counts, columns: header, dues: { count: withDues.length, amount: withDues.reduce((s, r) => s + r.dues!.amount, 0) } };
 }
 
 function backupTitle(tz: string, now: Date): string {
@@ -253,16 +286,23 @@ export const commitImport: Operation<z.infer<typeof commitInput>, CommitResult> 
     const backupTab = backupTitle(tz, now);
     tx.addSheet(backupTab, [headerRow(Customers), ...snapshot.customers.map((c) => encodeRow(Customers, c.data))]);
 
+    const today = todayIn(tz, now);
+    const addDues = (c: Customer, d: NonNullable<ImportRowResult["dues"]>, line: number) => {
+      const inv = insertOldDues(tx, snapshot, c, today, { ...d, due_on: today, label: "Previous dues" });
+      tx.audit({ action: "invoice.add_dues", targetType: "invoice", targetId: inv.invoice_no, after: { ...inv, token: "(hidden)" }, reason: `CSV line ${line}` });
+    };
     const rowById = new Map(snapshot.customers.map((c) => [c.data.customer_id, c]));
     for (const r of plan.rows) {
       if (r.action === "update") {
         const row = rowById.get(r.customer_id)!;
         const next = tx.update("customers", row, r.data!);
         tx.audit({ action: "import.update", targetType: "customer", targetId: r.customer_id, before: row.data, after: next, reason: `CSV line ${r.line}` });
+        if (r.dues) addDues(next, r.dues, r.line);
       } else if (r.action === "create") {
         const id = r.data!.customer_id || tx.nextId("customers");
         const created = tx.insert("customers", { ...r.data!, customer_id: id });
         tx.audit({ action: "import.create", targetType: "customer", targetId: id, after: created, reason: `CSV line ${r.line}` });
+        if (r.dues) addDues(created, r.dues, r.line);
       }
     }
     const result: CommitResult = { created: plan.counts.create, updated: plan.counts.update, rejected: plan.counts.reject, backupTab, requestId };
@@ -299,6 +339,15 @@ export const rollbackImport: Operation<z.infer<typeof rollbackInput>, RollbackRe
     const result: RollbackResult = { restored: 0, removed: 0, skipped: [] };
     const current = new Map<string, Row<Customer>>(snapshot.customers.map((c) => [c.data.customer_id, c]));
     const entries = snapshot.audit.filter((a) => a.data.request_id === rid && (a.data.action === "import.update" || a.data.action === "import.create"));
+    // Dues bills this import added: removable only while nothing has been paid on them.
+    const importDues = (id: string) => snapshot.invoices.filter((i) => i.data.customer_id === id && i.data.request_id === rid);
+    const duesTouched = (id: string) => importDues(id).some((i) => i.data.status !== "unpaid" || (i.data.amount_paid || 0) > 0);
+    const removeDues = (id: string) => {
+      for (const i of importDues(id)) {
+        tx.remove("invoices", i);
+        tx.audit({ action: "import.rollback.remove_dues", targetType: "invoice", targetId: i.data.invoice_no, before: { ...i.data, token: "(hidden)" }, reason: input.reason });
+      }
+    };
 
     for (const e of entries) {
       const id = e.data.target_id;
@@ -311,12 +360,17 @@ export const rollbackImport: Operation<z.infer<typeof rollbackInput>, RollbackRe
         result.skipped.push({ customer_id: id, reason: "changed since the import" });
         continue;
       }
+      if (duesTouched(id)) {
+        result.skipped.push({ customer_id: id, reason: "payments taken on its imported dues" });
+        continue;
+      }
       if (e.data.action === "import.create") {
-        const used = snapshot.invoices.some((i) => i.data.customer_id === id) || snapshot.payments.some((p) => p.data.customer_id === id);
+        const used = snapshot.invoices.some((i) => i.data.customer_id === id && i.data.request_id !== rid) || snapshot.payments.some((p) => p.data.customer_id === id);
         if (used) {
           result.skipped.push({ customer_id: id, reason: "has bills or payments" });
           continue;
         }
+        removeDues(id);
         tx.remove("customers", row);
         tx.audit({ action: "import.rollback.remove", targetType: "customer", targetId: id, before: row.data, reason: input.reason });
         result.removed++;
@@ -329,6 +383,7 @@ export const rollbackImport: Operation<z.infer<typeof rollbackInput>, RollbackRe
           continue;
         }
         const restored = Object.fromEntries(columnsOf(Customers).map((k) => [k, (before as Record<string, unknown>)[k] ?? ""])) as Customer;
+        removeDues(id);
         tx.update("customers", row, restored);
         tx.audit({ action: "import.rollback.restore", targetType: "customer", targetId: id, before: row.data, after: restored, reason: input.reason });
         result.restored++;

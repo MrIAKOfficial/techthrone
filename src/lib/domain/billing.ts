@@ -546,6 +546,43 @@ export const reversePayment: Operation<z.infer<typeof reverseInput>, { reversal:
 
 // ───────────────────────────── invoice.add_dues ─────────────────────────────
 
+export interface OldDues {
+  amount: number;
+  /** Months of service it covers; their package cost is booked against it. */
+  months: number;
+  since: string;
+  due_on: string;
+  label?: string;
+}
+
+/** Queue an old-dues bill (also used by the customer import). Pure planning: no I/O. */
+export function insertOldDues(tx: Transaction, snapshot: Snapshot, customer: Pick<Customer, "customer_id" | "package_id">, today: string, d: OldDues): Invoice {
+  const settings = settingsOf(snapshot);
+  const pkg = packageOf(snapshot, customer.package_id);
+  const end = d.months > 0 ? addDays(addMonths(d.since, d.months), -1) : d.since;
+  return tx.insert("invoices", {
+    invoice_no: tx.nextId("invoices", `${settings.invoice_prefix}-`),
+    customer_id: customer.customer_id,
+    package_id: pkg.package_id,
+    package_name: d.label || "Previous dues",
+    amount: d.amount,
+    package_amount: d.amount,
+    extra_charges: "",
+    currency: settings.currency,
+    issued_on: today,
+    due_on: d.due_on,
+    period_from: d.since,
+    period_to: end > today ? today : end,
+    status: "unpaid",
+    token: newToken(),
+    created_at: timestampIn(tx.ctx.tz, tx.ctx.now),
+    paid_on: "",
+    credit_activated_on: today,
+    amount_paid: 0,
+    cost: String(d.months * pkg.base_price),
+  });
+}
+
 const duesInput = z.object({
   customer_id: z.string().trim().min(1),
   amount: positiveMoney,
@@ -581,30 +618,7 @@ export const addOldDues: Operation<z.infer<typeof duesInput>, { invoice: Invoice
     if (due_on < today) throw invalid("The promised payment date cannot be in the past.");
     if (daysBetween(today, due_on) > 120) throw invalid("The promised payment date is more than 120 days away.");
 
-    const settings = settingsOf(snapshot);
-    const pkg = packageOf(snapshot, customer.package_id);
-    const end = input.months > 0 ? addDays(addMonths(since, input.months), -1) : since;
-    const invoice = tx.insert("invoices", {
-      invoice_no: tx.nextId("invoices", `${settings.invoice_prefix}-`),
-      customer_id: customer.customer_id,
-      package_id: pkg.package_id,
-      package_name: input.label || "Previous dues",
-      amount: input.amount,
-      package_amount: input.amount,
-      extra_charges: "",
-      currency: settings.currency,
-      issued_on: today,
-      due_on,
-      period_from: since,
-      period_to: end > today ? today : end,
-      status: "unpaid",
-      token: newToken(),
-      created_at: timestampIn(tz, now),
-      paid_on: "",
-      credit_activated_on: today,
-      amount_paid: 0,
-      cost: String(input.months * pkg.base_price),
-    });
+    const invoice = insertOldDues(tx, snapshot, customer, today, { amount: input.amount, months: input.months, since, due_on, label: input.label });
     const next = tx.update("customers", row, { ...customer, bill_status: "unpaid" });
     tx.audit({ action: "invoice.add_dues", targetType: "invoice", targetId: invoice.invoice_no, after: { ...invoice, token: "(hidden)" }, reason: input.notes });
     return { invoice, customer: next };

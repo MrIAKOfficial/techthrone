@@ -17,7 +17,7 @@ const TONE = {
 } as const;
 
 const TEMPLATE =
-  "customer_id,name,whatsapp,email,address,area,package,monthly_price,connection_type,activated_on,expires_on,joined_on,account_status,notes\n";
+  "customer_id,name,whatsapp,email,address,area,package,monthly_price,connection_type,activated_on,expires_on,joined_on,account_status,notes,previous_dues,dues_months,dues_since\n";
 
 function downloadTemplate() {
   const url = URL.createObjectURL(
@@ -150,7 +150,7 @@ export function Importer() {
           (id or name),{" "}
           <code>
             monthly_price, connection_type, activated_on, expires_on, joined_on,
-            account_status, notes
+            account_status, notes, previous_dues, dues_months, dues_since
           </code>
           .
         </p>
@@ -159,6 +159,12 @@ export function Importer() {
           instead of duplicating. Blank cells keep existing values. Dates are
           YYYY-MM-DD. monthly_price is the customer&apos;s own bill; leave it
           blank to use the package price.
+        </p>
+        <p className="mt-1">
+          previous_dues is money they already owe: it is added as a dues bill
+          they can pay in parts. dues_months is how many months of service it
+          covers (default 1, 0 for a loan), and dues_since when it started
+          (default today). Importing the same file again does not add it twice.
         </p>
         <button
           type="button"
@@ -198,6 +204,13 @@ export function Importer() {
               </div>
             ))}
           </div>
+          {plan.dues.count > 0 && (
+            <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              Adds old dues for <strong>{plan.dues.count}</strong> customer
+              {plan.dues.count === 1 ? "" : "s"}, totalling{" "}
+              <strong>Rs {plan.dues.amount.toLocaleString("en-US")}</strong>.
+            </p>
+          )}
           <ul className="max-h-96 divide-y divide-slate-100 overflow-auto rounded-xl border border-slate-200">
             {plan.rows.map((r) => (
               <li
