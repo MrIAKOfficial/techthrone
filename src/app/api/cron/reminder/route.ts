@@ -6,7 +6,7 @@ import { buildReminder, SLOTS, type Slot } from "@/lib/notify/reminders";
 import { cronAuthorised } from "@/lib/server/cron-auth";
 import { businessTz, getKv } from "@/lib/server/deps";
 import { getSnapshot } from "@/lib/server/read";
-import { settingsOf } from "@/lib/snapshot";
+import { current, settingsOf } from "@/lib/snapshot";
 import { todayIn } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
     const settings = settingsOf(snapshot);
     const today = todayIn(businessTz());
     const data = {
-      customers: snapshot.customers.map((r) => r.data),
+      customers: current(snapshot.customers).map((r) => r.data),
       packages: snapshot.packages.map((r) => r.data),
       payments: snapshot.payments.map((r) => r.data),
       invoices: snapshot.invoices.map((r) => r.data),

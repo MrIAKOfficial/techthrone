@@ -86,7 +86,12 @@ export const upsertStaff: Operation<z.infer<typeof staffInput>, { staff: StaffMe
   input: staffInput,
   plan({ input, snapshot, tx, actor, now, tz }) {
     const clash = snapshot.staff.find((s) => s.data.email.toLowerCase() === input.email && s.data.staff_id !== input.staff_id);
-    if (clash) throw conflict(`${input.email} is already ${clash.data.staff_id}.`);
+    if (clash)
+      throw conflict(
+        clash.data.archived_on
+          ? `${input.email} belongs to archived staff ${clash.data.name || clash.data.staff_id}. Restore them under Archived staff instead.`
+          : `${input.email} is already ${clash.data.staff_id}.`,
+      );
 
     const activeOwners = snapshot.staff.filter((s) => s.data.role === "owner" && s.data.status === "active");
     if (input.staff_id) {
@@ -99,13 +104,66 @@ export const upsertStaff: Operation<z.infer<typeof staffInput>, { staff: StaffMe
       tx.audit({ action: "staff.update", targetType: "staff", targetId: row.data.staff_id, before: row.data, after: next });
       return { staff: next };
     }
-    const staff = tx.insert("staff", { ...input, staff_id: tx.nextId("staff"), added_on: todayIn(tz, now) });
+    const staff = tx.insert("staff", { ...input, staff_id: tx.nextId("staff"), added_on: todayIn(tz, now), archived_on: "" });
     tx.audit({ action: "staff.create", targetType: "staff", targetId: staff.staff_id, after: staff });
     return { staff };
   },
   recover({ snapshot, input, requestId }) {
     const row = snapshot.staff.find((s) => s.data.request_id === requestId) ?? snapshot.staff.find((s) => s.data.email === input.email);
     return { staff: row!.data };
+  },
+};
+
+const staffIdInput = z.object({ staff_id: z.string().trim().min(1), reason });
+
+/**
+ * Remove a staff member who left. Someone who never recorded anything is
+ * deleted outright; anyone whose name is on payments, expenses or the audit
+ * log is archived instead (disabled, hidden) so those records keep a name.
+ */
+export const deleteStaff: Operation<z.infer<typeof staffIdInput>, { mode: "deleted" | "archived" }> = {
+  name: "staff.delete",
+  permission: "staff.manage",
+  input: staffIdInput,
+  plan({ input, snapshot, tx, actor, now, tz }) {
+    const row = findRow(snapshot.staff, "staff_id", input.staff_id);
+    if (!row) throw notFound(`Staff ${input.staff_id} not found.`);
+    if (row.data.archived_on) return { mode: "archived" };
+    if (row.data.staff_id === actor.staffId) throw invalid("You cannot remove your own account.");
+    const activeOwners = snapshot.staff.filter((s) => s.data.role === "owner" && s.data.status === "active" && !s.data.archived_on);
+    if (row.data.role === "owner" && row.data.status === "active" && activeOwners.length <= 1) throw invalid("This is the last active owner. Add another owner first.");
+    const id = row.data.staff_id;
+    const hasHistory =
+      snapshot.payments.some((p) => p.data.recorded_by === id) || snapshot.expenses.some((e) => e.data.recorded_by === id) || snapshot.audit.some((a) => a.data.actor_id === id);
+    if (!hasHistory) {
+      tx.remove("staff", row);
+      tx.audit({ action: "staff.delete", targetType: "staff", targetId: id, before: row.data, reason: input.reason });
+      return { mode: "deleted" };
+    }
+    const next = tx.update("staff", row, { ...row.data, status: "disabled", archived_on: todayIn(tz, now) });
+    tx.audit({ action: "staff.archive", targetType: "staff", targetId: id, before: { status: row.data.status, archived_on: "" }, after: { status: next.status, archived_on: next.archived_on }, reason: input.reason });
+    return { mode: "archived" };
+  },
+  recover({ snapshot, input }) {
+    return { mode: findRow(snapshot.staff, "staff_id", input.staff_id) ? "archived" : "deleted" };
+  },
+};
+
+/** Brings an archived staff member back to the list, still disabled: the owner re-enables them by editing. */
+export const restoreStaff: Operation<z.infer<typeof staffIdInput>, { staff: StaffMember }> = {
+  name: "staff.restore",
+  permission: "staff.manage",
+  input: staffIdInput,
+  plan({ input, snapshot, tx }) {
+    const row = findRow(snapshot.staff, "staff_id", input.staff_id);
+    if (!row) throw notFound(`Staff ${input.staff_id} not found.`);
+    if (!row.data.archived_on) return { staff: row.data };
+    const next = tx.update("staff", row, { ...row.data, archived_on: "" });
+    tx.audit({ action: "staff.restore", targetType: "staff", targetId: row.data.staff_id, before: { archived_on: row.data.archived_on }, after: { archived_on: "" }, reason: input.reason });
+    return { staff: next };
+  },
+  recover({ snapshot, input }) {
+    return { staff: findRow(snapshot.staff, "staff_id", input.staff_id)!.data };
   },
 };
 

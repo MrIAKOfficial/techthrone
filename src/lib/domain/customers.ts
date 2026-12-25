@@ -19,7 +19,12 @@ const fields = {
 
 export function assertUniqueWhatsapp(customers: Row<Customer>[], number: string, exceptId?: string) {
   const clash = customers.find((c) => c.data.whatsapp === number && c.data.customer_id !== exceptId);
-  if (clash) throw conflict(`WhatsApp ${number} already belongs to ${clash.data.name} (${clash.data.customer_id}).`);
+  if (clash)
+    throw conflict(
+      clash.data.archived_on
+        ? `WhatsApp ${number} belongs to archived customer ${clash.data.name} (${clash.data.customer_id}). Restore them instead of adding them again.`
+        : `WhatsApp ${number} already belongs to ${clash.data.name} (${clash.data.customer_id}).`,
+    );
 }
 
 const createInput = z.object({
@@ -48,6 +53,7 @@ export const createCustomer: Operation<z.infer<typeof createInput>, { customer: 
       last_invoice_no: "",
       account_status: "active",
       billing_day: input.expires_on ? dayOf(input.expires_on) : 0,
+      archived_on: "",
     });
     tx.audit({ action: "customer.create", targetType: "customer", targetId: customer.customer_id, after: customer });
     return { customer };
@@ -72,6 +78,7 @@ export const updateCustomer: Operation<z.infer<typeof updateInput>, { customer: 
   plan({ input, snapshot, tx, actor }) {
     const row = findRow(snapshot.customers, "customer_id", input.customer_id);
     if (!row) throw notFound(`Customer ${input.customer_id} not found.`);
+    if (row.data.archived_on) throw invalid(`${row.data.name} is archived. Restore them first.`);
     if (!findRow(snapshot.packages, "package_id", input.package_id)) throw invalid(`Package ${input.package_id} does not exist.`);
     assertUniqueWhatsapp(snapshot.customers, input.whatsapp, input.customer_id);
 
@@ -117,6 +124,7 @@ export const setCustomerStatus: Operation<z.infer<typeof statusInput>, { custome
   plan({ input, snapshot, tx }) {
     const row = findRow(snapshot.customers, "customer_id", input.customer_id);
     if (!row) throw notFound(`Customer ${input.customer_id} not found.`);
+    if (row.data.archived_on) throw invalid(`${row.data.name} is archived. Restore them first.`);
     if (row.data.account_status === input.account_status) return { customer: row.data };
     const next = tx.update("customers", row, { ...row.data, account_status: input.account_status });
     tx.audit({
@@ -127,6 +135,71 @@ export const setCustomerStatus: Operation<z.infer<typeof statusInput>, { custome
       after: { account_status: input.account_status },
       reason: input.reason,
     });
+    return { customer: next };
+  },
+  recover({ snapshot, input }) {
+    return { customer: findRow(snapshot.customers, "customer_id", input.customer_id)!.data };
+  },
+};
+
+// ───────────────────────────── delete / archive ─────────────────────────────
+
+const deleteInput = z.object({ customer_id: z.string().trim().min(1), reason });
+
+/**
+ * "Delete" a terminated customer. With no bills and no payments the row is
+ * removed outright; otherwise the customer is archived (hidden everywhere,
+ * cancelled) so payment history, profit and reports stay correct.
+ */
+export const deleteCustomer: Operation<z.infer<typeof deleteInput>, { mode: "deleted" | "archived" }> = {
+  name: "customer.delete",
+  permission: "customers.write",
+  input: deleteInput,
+  plan({ input, snapshot, tx, now, tz }) {
+    const row = findRow(snapshot.customers, "customer_id", input.customer_id);
+    if (!row) throw notFound(`Customer ${input.customer_id} not found.`);
+    if (row.data.archived_on) return { mode: "archived" };
+    const bills = snapshot.invoices.filter((i) => i.data.customer_id === row.data.customer_id);
+    const unpaid = bills.find((i) => i.data.status === "unpaid");
+    if (unpaid)
+      throw invalid(
+        `${row.data.name} still has unpaid bill ${unpaid.data.invoice_no}. Record the payment, or void / write it off on their page, then delete.`,
+      );
+    const hasHistory = bills.length > 0 || snapshot.payments.some((p) => p.data.customer_id === row.data.customer_id);
+    if (!hasHistory) {
+      tx.remove("customers", row);
+      tx.audit({ action: "customer.delete", targetType: "customer", targetId: row.data.customer_id, before: row.data, reason: input.reason });
+      return { mode: "deleted" };
+    }
+    const next = tx.update("customers", row, { ...row.data, account_status: "cancelled", archived_on: todayIn(tz, now) });
+    tx.audit({
+      action: "customer.archive",
+      targetType: "customer",
+      targetId: row.data.customer_id,
+      before: { account_status: row.data.account_status, archived_on: "" },
+      after: { account_status: next.account_status, archived_on: next.archived_on },
+      reason: input.reason,
+    });
+    return { mode: "archived" };
+  },
+  recover({ snapshot, input }) {
+    return { mode: findRow(snapshot.customers, "customer_id", input.customer_id) ? "archived" : "deleted" };
+  },
+};
+
+const restoreInput = z.object({ customer_id: z.string().trim().min(1), reason });
+
+/** Brings an archived customer back to the lists. They stay cancelled until their status is changed. */
+export const restoreCustomer: Operation<z.infer<typeof restoreInput>, { customer: Customer }> = {
+  name: "customer.restore",
+  permission: "customers.write",
+  input: restoreInput,
+  plan({ input, snapshot, tx }) {
+    const row = findRow(snapshot.customers, "customer_id", input.customer_id);
+    if (!row) throw notFound(`Customer ${input.customer_id} not found.`);
+    if (!row.data.archived_on) return { customer: row.data };
+    const next = tx.update("customers", row, { ...row.data, archived_on: "" });
+    tx.audit({ action: "customer.restore", targetType: "customer", targetId: row.data.customer_id, before: { archived_on: row.data.archived_on }, after: { archived_on: "" }, reason: input.reason });
     return { customer: next };
   },
   recover({ snapshot, input }) {

@@ -15,6 +15,8 @@ export function ReasonButton<R>({
   description,
   confirmLabel,
   className = "btn-secondary btn-sm",
+  redirectTo,
+  tone = "danger",
 }: {
   action: (
     rid: string,
@@ -26,6 +28,9 @@ export function ReasonButton<R>({
   description?: string;
   confirmLabel?: string;
   className?: string;
+  /** Go here after success (e.g. the list, once the item is deleted); otherwise the page refreshes. */
+  redirectTo?: string;
+  tone?: "danger" | "primary";
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -45,6 +50,7 @@ export function ReasonButton<R>({
             );
             run({ ...payload, reason }, () => {
               setOpen(false);
+              if (redirectTo) router.push(redirectTo);
               router.refresh();
             });
           }}
@@ -67,7 +73,7 @@ export function ReasonButton<R>({
               autoFocus
             />
           </div>
-          <button className="btn-danger w-full" disabled={pending}>
+          <button className={`${tone === "danger" ? "btn-danger" : "btn-primary"} w-full`} disabled={pending}>
             {pending ? "Saving…" : (confirmLabel ?? label)}
           </button>
         </form>

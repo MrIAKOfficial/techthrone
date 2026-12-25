@@ -86,6 +86,10 @@ export function planImport(csv: string, snapshot: Pick<Snapshot, "customers" | "
       continue;
     }
     const existing = (givenId && byId.get(givenId)) || (wa && byWa.get(wa)) || undefined;
+    if (existing?.archived_on) {
+      reject(`${existing.customer_id} (${existing.name}) is archived. Restore them first, then import again`);
+      continue;
+    }
     const id = existing?.customer_id ?? givenId;
     if (id && seenIds.has(id)) {
       reject(`${id} appears more than once in the file`);
@@ -189,6 +193,7 @@ export function planImport(csv: string, snapshot: Pick<Snapshot, "customers" | "
         notes: incoming.notes ?? "",
         request_id: "",
         billing_day: incoming.expires_on ? Number(incoming.expires_on.slice(8, 10)) : 0,
+        archived_on: "",
       };
       if (data.activated_on && data.expires_on && data.expires_on < data.activated_on) {
         reject("expires_on is before activated_on");

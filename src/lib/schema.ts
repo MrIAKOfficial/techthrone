@@ -86,6 +86,8 @@ export const Customers = table({
     // Columns added later go after request_id: data is addressed by position.
     /** Day of month the term renews on (1–31); 0 = not yet known. */
     billing_day: col.int(),
+    /** Set when a terminated customer with history is archived: hidden from lists, kept for records. */
+    archived_on: col.date(),
   },
 });
 
@@ -204,6 +206,9 @@ export const Staff = table({
     added_on: col.date(),
     notes: col.text(),
     request_id: col.text(),
+    // Columns added later go after request_id: data is addressed by position.
+    /** Set when a former staff member with recorded work is archived: hidden, cannot sign in. */
+    archived_on: col.date(),
   },
 });
 

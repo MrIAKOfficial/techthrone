@@ -7,7 +7,7 @@ import { requireActor } from "@/lib/server/actor";
 import { businessTz } from "@/lib/server/deps";
 import { appOrigin } from "@/lib/server/origin";
 import { getSnapshot } from "@/lib/server/read";
-import { settingsOf } from "@/lib/snapshot";
+import { current, settingsOf } from "@/lib/snapshot";
 import { todayIn } from "@/lib/time";
 import { PageHeader } from "@/components/ui";
 import { CustomersBoard, type BoardRow } from "./CustomersBoard";
@@ -23,7 +23,7 @@ export default async function CustomersPage() {
 
   const attention = new Map(
     needsAttention(
-      snapshot.customers.map((r) => r.data),
+      current(snapshot.customers).map((r) => r.data),
       snapshot.invoices.map((r) => r.data),
       today,
     ).map((a) => [
@@ -46,11 +46,30 @@ export default async function CustomersPage() {
     }),
   );
 
+  const archivedCount = snapshot.customers.filter(
+    (c) => c.data.archived_on,
+  ).length;
+
   return (
     <>
       <PageHeader
         title="Customers"
-        subtitle={`${rows.length} total`}
+        subtitle={
+          <>
+            {rows.length} total
+            {archivedCount > 0 && (
+              <>
+                {" · "}
+                <Link
+                  href="/customers/archived"
+                  className="font-medium text-brand-600 hover:underline"
+                >
+                  {archivedCount} archived
+                </Link>
+              </>
+            )}
+          </>
+        }
         actions={
           can(actor.role, "customers.write") && (
             <Link href="/customers/new" className="btn-primary">

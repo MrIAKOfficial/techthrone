@@ -1,5 +1,10 @@
 import { notFound } from "next/navigation";
-import { reversePaymentAction, voidInvoiceAction } from "@/app/actions";
+import {
+  deleteCustomerAction,
+  restoreCustomerAction,
+  reversePaymentAction,
+  voidInvoiceAction,
+} from "@/app/actions";
 import { can } from "@/lib/auth/permissions";
 import { billLines } from "@/lib/billing/charges";
 import { billUrl } from "@/lib/billing/links";
@@ -28,9 +33,9 @@ export default async function CustomerPage({
   const snapshot = await getSnapshot();
   const today = todayIn(businessTz());
   const origin = await appOrigin();
-  const row = customerRows(snapshot, today, origin, settingsOf(snapshot)).find(
-    (r) => r.customer_id === decodeURIComponent(id),
-  );
+  const row = customerRows(snapshot, today, origin, settingsOf(snapshot), {
+    archived: "include",
+  }).find((r) => r.customer_id === decodeURIComponent(id));
   if (!row) notFound();
 
   const invoices = snapshot.invoices
@@ -69,6 +74,11 @@ export default async function CustomerPage({
   const canVoid = can(actor.role, "invoices.void");
   const canReverse = can(actor.role, "payments.reverse");
 
+  const canWrite = can(actor.role, "customers.write");
+  const archived = !!row.archived_on;
+  const openBill = invoices.find((i) => i.status === "unpaid");
+  const hasHistory = invoices.length > 0 || payments.length > 0;
+
   return (
     <>
       <Link
@@ -77,6 +87,32 @@ export default async function CustomerPage({
       >
         <span aria-hidden="true">←</span> Customers
       </Link>
+
+      {archived && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <div>
+            <div className="font-semibold">
+              Archived on {formatDate(row.archived_on)}
+            </div>
+            <div className="text-xs">
+              Hidden from lists, counts and reminders. Their bills and payments
+              are kept in the records.
+            </div>
+          </div>
+          {canWrite && (
+            <ReasonButton
+              action={restoreCustomerAction}
+              payload={{ customer_id: row.customer_id }}
+              label="Restore"
+              title={`Restore ${row.name}`}
+              description="They come back to the Customers list as Cancelled. Change their status to Active when they reconnect."
+              confirmLabel="Restore customer"
+              tone="primary"
+              className="btn-secondary btn-sm"
+            />
+          )}
+        </div>
+      )}
 
       <section className="card mb-4 p-4 sm:p-5">
         <div className="flex items-start gap-3 sm:gap-4">
@@ -110,21 +146,23 @@ export default async function CustomerPage({
             </div>
           </div>
         </div>
-        <div className="mt-4 border-t border-slate-100 pt-4">
-          <CustomerActions
-            today={today}
-            remindUrl={
-              can(actor.role, "invoices.generate") ? row.remind_url : ""
-            }
-            perms={{
-              bill: can(actor.role, "invoices.generate"),
-              pay: can(actor.role, "payments.record"),
-              write: can(actor.role, "customers.write"),
-              credit: can(actor.role, "credit.grant"),
-            }}
-            customer={dialogCustomer(row)}
-          />
-        </div>
+        {!archived && (
+          <div className="mt-4 border-t border-slate-100 pt-4">
+            <CustomerActions
+              today={today}
+              remindUrl={
+                can(actor.role, "invoices.generate") ? row.remind_url : ""
+              }
+              perms={{
+                bill: can(actor.role, "invoices.generate"),
+                pay: can(actor.role, "payments.record"),
+                write: can(actor.role, "customers.write"),
+                credit: can(actor.role, "credit.grant"),
+              }}
+              customer={dialogCustomer(row)}
+            />
+          </div>
+        )}
       </section>
 
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -347,7 +385,7 @@ export default async function CustomerPage({
         </Card>
       </div>
 
-      {can(actor.role, "customers.write") && (
+      {canWrite && !archived && (
         <section className="mt-6">
           <h2 className="section-title">Edit details</h2>
           <CustomerForm
@@ -360,6 +398,44 @@ export default async function CustomerPage({
               is_active: p.is_active,
             }))}
           />
+        </section>
+      )}
+
+      {canWrite && !archived && (
+        <section className="mt-6">
+          <h2 className="section-title">Delete customer</h2>
+          <div className="card flex flex-wrap items-center justify-between gap-3 border-red-200 p-4 sm:p-5">
+            <div className="min-w-0 text-sm">
+              <div className="font-semibold text-slate-900">
+                Connection terminated?
+              </div>
+              <p className="mt-0.5 text-slate-600">
+                {openBill
+                  ? `Settle bill ${openBill.invoice_no} first: record the payment, or void or write it off above.`
+                  : hasHistory
+                    ? `${row.name} has bills or payments, so they will be archived: hidden everywhere, history kept, and can be restored.`
+                    : `${row.name} has no bills or payments, so they will be removed for good.`}
+              </p>
+            </div>
+            {!openBill && (
+              <ReasonButton
+                action={deleteCustomerAction}
+                payload={{ customer_id: row.customer_id }}
+                label="Delete customer"
+                title={`Delete ${row.name}`}
+                description={
+                  hasHistory
+                    ? "They will be archived and marked Cancelled. Their bills and payments stay, so profit and reports do not change. You can restore them later."
+                    : "This removes the customer completely. It cannot be undone."
+                }
+                confirmLabel={
+                  hasHistory ? "Archive customer" : "Delete for good"
+                }
+                redirectTo="/customers"
+                className="btn-danger"
+              />
+            )}
+          </div>
         </section>
       )}
     </>

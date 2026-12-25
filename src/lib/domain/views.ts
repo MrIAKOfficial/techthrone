@@ -75,7 +75,9 @@ export function dialogCustomer(r: CustomerRow): DialogCustomer {
   };
 }
 
-export function customerRows(snapshot: Snapshot, today: string, origin: string, settings: SettingsMap): CustomerRow[] {
+/** Customer rows for screens. Archived customers are left out unless asked for. */
+export function customerRows(snapshot: Snapshot, today: string, origin: string, settings: SettingsMap, opts: { archived?: "exclude" | "include" | "only" } = {}): CustomerRow[] {
+  const which = opts.archived ?? "exclude";
   const pkgs = new Map(snapshot.packages.map((p) => [p.data.package_id, p.data]));
   const open = new Map<string, Invoice>();
   const dues = new Map<string, DueBill[]>();
@@ -83,7 +85,8 @@ export function customerRows(snapshot: Snapshot, today: string, origin: string, 
     if (isOpenBill(i)) open.set(i.customer_id, i);
     else if (isDue(i)) dues.set(i.customer_id, [...(dues.get(i.customer_id) ?? []), { invoice_no: i.invoice_no, amount: i.amount, period_from: i.period_from, period_to: i.period_to, due_on: i.due_on }]);
   }
-  return snapshot.customers.map(({ data: c }) => {
+  const rows = snapshot.customers.filter(({ data: c }) => (which === "include" ? true : which === "only" ? !!c.archived_on : !c.archived_on));
+  return rows.map(({ data: c }) => {
     const d = daysLeft(c.expires_on, today);
     const inv = open.get(c.customer_id);
     const url = inv ? billUrl(origin, inv) : null;

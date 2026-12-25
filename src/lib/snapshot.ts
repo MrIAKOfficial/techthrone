@@ -29,6 +29,11 @@ export interface LoadOptions {
   includeAudit?: boolean;
 }
 
+/** Rows not archived: archived customers and staff are kept for records but hidden from lists and counts. */
+export function current<T extends { archived_on: string }>(rows: Row<T>[]): Row<T>[] {
+  return rows.filter((r) => !r.data.archived_on);
+}
+
 export async function loadSnapshot(client: SheetsClient, opts: LoadOptions = {}): Promise<Snapshot> {
   const includeAudit = opts.includeAudit ?? true;
   const sheets = await client.getMetadata();

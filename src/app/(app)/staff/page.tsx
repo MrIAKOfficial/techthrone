@@ -1,3 +1,5 @@
+import { deleteStaffAction, restoreStaffAction } from "@/app/actions";
+import { ReasonButton } from "@/components/ReasonButton";
 import { ROLE_PERMISSIONS, type Permission } from "@/lib/auth/permissions";
 import { ROLES, type Role } from "@/lib/schema";
 import { requireActor } from "@/lib/server/actor";
@@ -35,8 +37,15 @@ const ROLE_TONE: Record<Role, "blue" | "green" | "amber" | "slate"> = {
 export default async function StaffPage() {
   const actor = await requireActor("staff.manage");
   const snapshot = await getSnapshot();
-  const staff = snapshot.staff
-    .map((s) => s.data)
+  const all = snapshot.staff.map((s) => s.data);
+  const archivedStaff = all.filter((s) => s.archived_on);
+  const worked = new Set<string>([
+    ...snapshot.payments.map((p) => p.data.recorded_by),
+    ...snapshot.expenses.map((e) => e.data.recorded_by),
+    ...snapshot.audit.map((a) => a.data.actor_id),
+  ]);
+  const staff = all
+    .filter((s) => !s.archived_on)
     .sort((a, b) =>
       a.status === b.status
         ? ROLES.indexOf(a.role) - ROLES.indexOf(b.role)
@@ -121,11 +130,32 @@ export default async function StaffPage() {
                       {s.notes ? ` · ${s.notes}` : ""}
                     </div>
                   </div>
-                  <StaffEditor
-                    staff={s}
-                    label="Edit"
-                    className="btn-secondary btn-sm shrink-0"
-                  />
+                  <div className="flex shrink-0 flex-col gap-1.5 sm:flex-row">
+                    <StaffEditor
+                      staff={s}
+                      label="Edit"
+                      className="btn-secondary btn-sm"
+                    />
+                    {!me && (
+                      <ReasonButton
+                        action={deleteStaffAction}
+                        payload={{ staff_id: s.staff_id }}
+                        label="Remove"
+                        title={`Remove ${s.name || s.email}`}
+                        description={
+                          worked.has(s.staff_id)
+                            ? "They have recorded work, so they will be archived: sign-in blocked, hidden from this list, and their past entries stay in the records. You can restore them later."
+                            : "If they never recorded anything they are removed for good; otherwise they are archived with their history kept. Either way they can no longer sign in."
+                        }
+                        confirmLabel={
+                          worked.has(s.staff_id)
+                            ? "Archive staff"
+                            : "Remove for good"
+                        }
+                        className="btn-secondary btn-sm text-red-600"
+                      />
+                    )}
+                  </div>
                 </li>
               );
             })}
@@ -177,6 +207,38 @@ export default async function StaffPage() {
               </tbody>
             </table>
           </Card>
+          {archivedStaff.length > 0 && (
+            <div className="mt-5">
+              <h2 className="section-title">Archived staff</h2>
+              <ul className="card divide-y divide-slate-100">
+                {archivedStaff.map((s) => (
+                  <li
+                    key={s.staff_id}
+                    className="flex items-center gap-3 px-4 py-3"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="font-medium text-slate-600">
+                        {s.name || s.email}
+                      </div>
+                      <div className="truncate text-xs text-slate-500">
+                        {s.email} · archived {formatDate(s.archived_on)}
+                      </div>
+                    </div>
+                    <ReasonButton
+                      action={restoreStaffAction}
+                      payload={{ staff_id: s.staff_id }}
+                      label="Restore"
+                      title={`Restore ${s.name || s.email}`}
+                      description="They come back to the People list as disabled. Edit them and set them Active to let them sign in again."
+                      confirmLabel="Restore staff"
+                      tone="primary"
+                      className="btn-secondary btn-sm shrink-0"
+                    />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <p className="mt-2 text-xs text-slate-500">
             Disabled staff cannot sign in and stop getting reminders. Their past
             entries stay in the records.

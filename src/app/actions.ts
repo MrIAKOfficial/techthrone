@@ -2,9 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { can } from "@/lib/auth/permissions";
-import { recordExpense, reverseExpense, updateSettings, upsertStaff } from "@/lib/domain/admin";
+import { deleteStaff, recordExpense, restoreStaff, reverseExpense, updateSettings, upsertStaff } from "@/lib/domain/admin";
 import { activateOnCredit, generateInvoice, recordPayment, reversePayment, voidInvoice } from "@/lib/domain/billing";
-import { createCustomer, setCustomerStatus, updateCustomer } from "@/lib/domain/customers";
+import { createCustomer, deleteCustomer, restoreCustomer, setCustomerStatus, updateCustomer } from "@/lib/domain/customers";
 import { MAX_IMPORT_BYTES, commitImport, planImport, rollbackImport, type ImportPlan } from "@/lib/domain/imports";
 import { createPackage, updatePackage } from "@/lib/domain/packages";
 import { billMessage, billUrl, waLink } from "@/lib/billing/links";
@@ -18,7 +18,7 @@ import { addSubscription, removeSubscription, sendAll, subscriptionSchema } from
 import { buildReminder } from "@/lib/notify/reminders";
 import { getSnapshot } from "@/lib/server/read";
 import { runOperation, type ActionResult } from "@/lib/server/run";
-import { settingsOf } from "@/lib/snapshot";
+import { current, settingsOf } from "@/lib/snapshot";
 import { todayIn } from "@/lib/time";
 
 /**
@@ -44,6 +44,10 @@ export const reversePaymentAction = async (rid: string, input: unknown) => run(r
 export const recordExpenseAction = async (rid: string, input: unknown) => run(recordExpense, rid, input);
 export const reverseExpenseAction = async (rid: string, input: unknown) => run(reverseExpense, rid, input);
 export const upsertStaffAction = async (rid: string, input: unknown) => run(upsertStaff, rid, input);
+export const deleteStaffAction = async (rid: string, input: unknown) => run(deleteStaff, rid, input);
+export const restoreStaffAction = async (rid: string, input: unknown) => run(restoreStaff, rid, input);
+export const deleteCustomerAction = async (rid: string, input: unknown) => run(deleteCustomer, rid, input);
+export const restoreCustomerAction = async (rid: string, input: unknown) => run(restoreCustomer, rid, input);
 export const updateSettingsAction = async (rid: string, input: unknown) => run(updateSettings, rid, input);
 export const rollbackImportAction = async (rid: string, input: unknown) => run(rollbackImport, rid, input);
 
@@ -121,7 +125,7 @@ export async function testPushAction(): Promise<ActionResult<{ sent: number }>> 
   const snapshot = await getSnapshot();
   const settings = settingsOf(snapshot);
   const data = {
-    customers: snapshot.customers.map((r) => r.data),
+    customers: current(snapshot.customers).map((r) => r.data),
     packages: snapshot.packages.map((r) => r.data),
     payments: snapshot.payments.map((r) => r.data),
     invoices: snapshot.invoices.map((r) => r.data),

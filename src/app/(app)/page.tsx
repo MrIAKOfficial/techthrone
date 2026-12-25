@@ -13,7 +13,7 @@ import { EXPENSE_CATEGORIES, PAYMENT_METHODS } from "@/lib/schema";
 import { requireActor } from "@/lib/server/actor";
 import { businessTz } from "@/lib/server/deps";
 import { getSnapshot } from "@/lib/server/read";
-import { settingsOf } from "@/lib/snapshot";
+import { current, settingsOf } from "@/lib/snapshot";
 import { formatDate, todayIn } from "@/lib/time";
 import { BarList, TrendChart } from "@/components/charts";
 import { Card, change, Notice, PageHeader, Stat } from "@/components/ui";
@@ -37,8 +37,10 @@ export default async function Dashboard({
     invoices: snapshot.invoices.map((r) => r.data),
     expenses: snapshot.expenses.map((r) => r.data),
   };
-  const s = dashboardStats(data, today);
-  const attention = needsAttention(data.customers, data.invoices, today);
+  // Archived customers stay in `data` (their past payments still count); lists and counts use `live`.
+  const live = { ...data, customers: current(snapshot.customers).map((r) => r.data) };
+  const s = dashboardStats(live, today);
+  const attention = needsAttention(live.customers, data.invoices, today);
   const currency = settings.currency;
   const money = (n: number) => formatMoney(n, currency);
   const showMoney = can(actor.role, "reports.read");
@@ -91,7 +93,7 @@ export default async function Dashboard({
           label="Active customers"
           value={s.activeCustomers}
           href="/customers?chip=active"
-          hint={`${data.customers.length} total`}
+          hint={`${live.customers.length} total`}
         />
         <Stat
           label="Expiring this week"
