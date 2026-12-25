@@ -52,10 +52,9 @@ export type SheetsRequest =
   | {
       setDataValidation: {
         range: GridRange;
-        rule: {
-          condition:
-            | { type: "ONE_OF_LIST"; values: { userEnteredValue: string }[] }
-            | { type: "BOOLEAN" };
+        /** Omitted: clears any validation on the range. */
+        rule?: {
+          condition: { type: "ONE_OF_LIST"; values: { userEnteredValue: string }[] };
           strict: boolean;
           showCustomUi: boolean;
         };

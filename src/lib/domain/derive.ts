@@ -1,5 +1,5 @@
 import type { Customer, Invoice, Package, Payment } from "@/lib/schema";
-import { addDays, daysBetween, monthOf, type IsoDate } from "@/lib/time";
+import { addDays, addMonths, dayOf, daysBetween, isMonthEnd, monthOf, type IsoDate } from "@/lib/time";
 
 /**
  * Everything derived lives here and is computed from the snapshot. Nothing in
@@ -12,11 +12,37 @@ export function daysLeft(expiresOn: string, today: IsoDate): number | null {
   return daysBetween(today, expiresOn);
 }
 
-/** The renewal rule (brief §6). Paying early never costs the customer days. */
-export function nextPeriod(expiresOn: string, today: IsoDate, durationDays: number): { from: IsoDate; to: IsoDate } {
+export type Cycle = Pick<Package, "billing_cycle" | "duration_days">;
+
+/**
+ * The day of month a term starting on `from` renews on. Keeps a stored billing
+ * day when `from` is consistent with it — the same day, or a month end that
+ * clamped it (billing day 31 → 28 Feb) — so a 31st customer returns to the 31st
+ * in March instead of drifting to the 28th. Otherwise the day of `from`.
+ */
+export function billingAnchor(from: IsoDate, storedDay: number): number {
+  const d = dayOf(from);
+  if (storedDay >= 1 && storedDay <= 31 && (storedDay === d || (storedDay > d && isMonthEnd(from)))) return storedDay;
+  return d;
+}
+
+/**
+ * The renewal rule (brief §6). Paying early never costs the customer days: an
+ * active term continues from its expiry; a lapsed one restarts today. Monthly
+ * packages run to the same date next month (28–31 days); "days" packages run
+ * a fixed duration_days.
+ */
+export function nextPeriod(expiresOn: string, today: IsoDate, cycle: Cycle, billingDay = 0): { from: IsoDate; to: IsoDate } {
   const left = daysLeft(expiresOn, today);
-  const from = left !== null && left > 0 ? expiresOn : today;
-  return { from, to: addDays(from, durationDays) };
+  const continuing = left !== null && left > 0;
+  const from = continuing ? expiresOn : today;
+  if (cycle.billing_cycle === "days") return { from, to: addDays(from, Math.max(1, cycle.duration_days || 30)) };
+  const anchor = continuing ? billingAnchor(from, billingDay) : dayOf(from);
+  return { from, to: addMonths(from, 1, anchor) };
+}
+
+export function cycleLabel(cycle: Cycle): string {
+  return cycle.billing_cycle === "days" ? `${cycle.duration_days} days` : "Monthly";
 }
 
 export const CHIPS = ["all", "active", "d1", "d2", "d3", "w1", "expired", "unpaid", "inactive"] as const;
@@ -95,8 +121,9 @@ export interface PackageStats {
   monthlyCost: number;
 }
 
-/** Normalise a package's price to a 30-day month. */
-const perMonth = (amount: number, durationDays: number) => (durationDays > 0 ? (amount * 30) / durationDays : 0);
+/** A package's price per month: monthly as-is; fixed-day packages scaled to an average month. */
+const perMonth = (amount: number, cycle: Cycle) =>
+  cycle.billing_cycle !== "days" ? amount : cycle.duration_days > 0 ? (amount * 30.44) / cycle.duration_days : 0;
 
 export function packageStats(pkg: Package, customers: Customer[], today: IsoDate): PackageStats {
   const profit = pkg.sell_price - pkg.base_price;
@@ -105,9 +132,9 @@ export function packageStats(pkg: Package, customers: Customer[], today: IsoDate
     profit,
     margin: pkg.sell_price > 0 ? profit / pkg.sell_price : null,
     activeCount,
-    monthlyProfit: Math.round(activeCount * perMonth(profit, pkg.duration_days)),
-    monthlyRevenue: Math.round(activeCount * perMonth(pkg.sell_price, pkg.duration_days)),
-    monthlyCost: Math.round(activeCount * perMonth(pkg.base_price, pkg.duration_days)),
+    monthlyProfit: Math.round(activeCount * perMonth(profit, pkg)),
+    monthlyRevenue: Math.round(activeCount * perMonth(pkg.sell_price, pkg)),
+    monthlyCost: Math.round(activeCount * perMonth(pkg.base_price, pkg)),
   };
 }
 

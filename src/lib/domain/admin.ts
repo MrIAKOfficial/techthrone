@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseAccounts, serialiseAccounts } from "@/lib/billing/accounts";
 import { normaliseWhatsapp } from "@/lib/format";
 import type { Operation } from "@/lib/pipeline/execute";
 import { conflict, invalid, notFound } from "@/lib/pipeline/errors";
@@ -132,6 +133,11 @@ export const updateSettings: Operation<z.infer<typeof settingsInput>, { changed:
       let value = raw;
       if (key === "support_whatsapp" && value) value = normaliseWhatsapp(value) ?? value;
       if (key === "app_url") value = value.replace(/\/+$/, "");
+      if (key === "payment_accounts") {
+        const accounts = parseAccounts(value);
+        if (value && !accounts.length) throw invalid("Each payment account needs a name and an account number.");
+        value = serialiseAccounts(accounts);
+      }
       const problem = SETTING_RULES[key]?.(value);
       if (problem) throw invalid(problem);
       const row = findRow(snapshot.settings, "key", key);

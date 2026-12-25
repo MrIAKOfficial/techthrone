@@ -3,7 +3,7 @@ import type { Operation } from "@/lib/pipeline/execute";
 import { conflict, forbidden, invalid, notFound } from "@/lib/pipeline/errors";
 import { ACCOUNT_STATUSES, CONNECTION_TYPES, type Customer } from "@/lib/schema";
 import { findRow, type Row } from "@/lib/snapshot";
-import { todayIn } from "@/lib/time";
+import { dayOf, todayIn } from "@/lib/time";
 import { email, optionalDate, optionalText, reason, requiredText, whatsapp } from "./common";
 
 const fields = {
@@ -47,6 +47,7 @@ export const createCustomer: Operation<z.infer<typeof createInput>, { customer: 
       bill_status: "paid",
       last_invoice_no: "",
       account_status: "active",
+      billing_day: input.expires_on ? dayOf(input.expires_on) : 0,
     });
     tx.audit({ action: "customer.create", targetType: "customer", targetId: customer.customer_id, after: customer });
     return { customer };
@@ -85,6 +86,8 @@ export const updateCustomer: Operation<z.infer<typeof updateInput>, { customer: 
       ...row.data,
       ...changes,
       expires_on: expiryChanged ? changes.expires_on : row.data.expires_on,
+      // A hand-set expiry sets the renewal day too.
+      billing_day: expiryChanged ? dayOf(changes.expires_on) : row.data.billing_day,
     });
     tx.audit({
       action: expiryChanged ? "customer.update+expiry" : "customer.update",

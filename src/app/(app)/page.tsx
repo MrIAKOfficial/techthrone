@@ -60,7 +60,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <>
           <h2 className="mt-7 mb-3 text-sm font-semibold tracking-wide text-slate-500 uppercase">Monthly run-rate (active customers)</h2>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <Stat label="Recurring revenue" value={money(s.mrr)} hint="Normalised to 30 days" />
+            <Stat label="Recurring revenue" value={money(s.mrr)} hint="Per month" />
             <Stat label="Cost to parent companies" value={money(s.monthlyCost)} />
             <Stat label="Profit" value={money(s.monthlyProfit)} tone="green" />
           </div>

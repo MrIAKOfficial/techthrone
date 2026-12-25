@@ -114,10 +114,27 @@ Bill generation locks the next period onto the invoice:
 ```
 daysLeft > 0  → period_from = expires_on
 daysLeft <= 0 → period_from = today      (also when expires_on is empty)
-period_to     = period_from + package.duration_days
-amount        = package.sell_price
+period_to     = same date next month       (billing_cycle "monthly", the default)
+              = period_from + duration_days (billing_cycle "days")
+amount        = package_amount + Σ extra_charges
+package_amount defaults to package.sell_price; both can be edited when sending
 due_on        = issued_on + invoice_due_days
 ```
+
+Monthly terms follow the calendar (28–31 days). Customers.billing_day keeps the
+renewal day so a customer billed on the 31st gets 28 Feb, then 31 Mar — not a
+drift to the 28th. It is set from the first term (or a hand-set expiry) and
+moves to today's day when a lapsed customer restarts.
+
+Extra charges (wire change, router repair; negative = discount) are stored as
+JSON on the invoice (`extra_charges`). Re-sending an open bill with edited
+lines updates it in place and writes an `invoice.edit` audit row. Payments
+snapshot the full bill amount; booked profit is amount − package base price,
+so charges count as income (record their costs as expenses).
+
+Payment accounts live in the `payment_accounts` setting, one per line
+(`Name | Account holder | Account number`), and appear on unpaid bills, the
+PDF and the WhatsApp message.
 
 Payment is the only thing that moves `expires_on`, and it copies the
 invoice's period verbatim. Paying early never loses days.

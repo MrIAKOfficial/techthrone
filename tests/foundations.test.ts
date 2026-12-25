@@ -101,4 +101,14 @@ describe("codec", () => {
     expect(rows[0]!.data.account_status).toBe("active");
     expect(issues.map((i) => i.column).sort()).toEqual(["account_status", "expires_on"]);
   });
+
+  it("treats a row holding only an unticked checkbox (FALSE) as blank", () => {
+    const header = Object.keys(Packages.columns);
+    const falseOnly = header.map((c) => (c === "is_active" ? false : ""));
+    const real = header.map((c) => (c === "package_id" ? "PKG-001" : c === "package_name" ? "Basic" : c === "is_active" ? false : ""));
+    const { rows } = decodeTable<Record<string, unknown>>(Packages, [header, falseOnly, falseOnly, real]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.rowNumber).toBe(4);
+    expect(rows[0]!.data.is_active).toBe(false);
+  });
 });

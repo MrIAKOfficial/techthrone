@@ -65,9 +65,14 @@ export function CustomersBoard({ rows, today, perms }: { rows: BoardRow[]; today
     router.replace(`${pathname}?${next}`, { scroll: false });
   };
 
+  const canBill = (r: BoardRow) => perms.bill && r.account_status !== "cancelled";
+  const canPay = (r: BoardRow) => perms.pay && r.account_status !== "cancelled";
+  const detailHref = (r: BoardRow) => `/customers/${encodeURIComponent(r.customer_id)}`;
+
+  /** Desktop table: one compact row of buttons. */
   const actions = (r: BoardRow) => (
     <div className="flex flex-wrap gap-1.5">
-      {perms.bill && r.account_status !== "cancelled" && (
+      {canBill(r) && (
         <button className="btn-primary btn-sm" onClick={() => setDialog({ kind: "bill", row: r })}>
           Send bill
         </button>
@@ -77,12 +82,12 @@ export function CustomersBoard({ rows, today, perms }: { rows: BoardRow[]; today
           Remind
         </a>
       )}
-      {perms.pay && r.account_status !== "cancelled" && (
+      {canPay(r) && (
         <button className="btn-secondary btn-sm" onClick={() => setDialog({ kind: "pay", row: r })}>
           Record payment
         </button>
       )}
-      <Link className="btn-secondary btn-sm" href={`/customers/${encodeURIComponent(r.customer_id)}`}>
+      <Link className="btn-secondary btn-sm" href={detailHref(r)}>
         {perms.write ? "Edit" : "View"}
       </Link>
       {perms.write && (
@@ -93,10 +98,49 @@ export function CustomersBoard({ rows, today, perms }: { rows: BoardRow[]; today
     </div>
   );
 
+  /** Phone card: the two main jobs as big buttons, the rest in an even row. */
+  const cardActions = (r: BoardRow) => (
+    <div className="space-y-2">
+      {(canBill(r) || canPay(r)) && (
+        <div className="grid grid-cols-2 gap-2">
+          {canBill(r) && (
+            <button className="btn-primary" onClick={() => setDialog({ kind: "bill", row: r })}>
+              Send bill
+            </button>
+          )}
+          {canPay(r) && (
+            <button className="btn-secondary" onClick={() => setDialog({ kind: "pay", row: r })}>
+              Got payment
+            </button>
+          )}
+        </div>
+      )}
+      <div className="grid grid-cols-3 gap-2">
+        {r.remind_url ? (
+          <a className="btn-whatsapp btn-sm" href={r.remind_url} target="_blank" rel="noopener noreferrer">
+            Remind
+          </a>
+        ) : (
+          <span />
+        )}
+        <Link className="btn-secondary btn-sm" href={detailHref(r)}>
+          {perms.write ? "Details" : "View"}
+        </Link>
+        {perms.write ? (
+          <button className="btn-secondary btn-sm" onClick={() => setDialog({ kind: "status", row: r })}>
+            {r.account_status === "active" ? "Suspend" : "Status"}
+          </button>
+        ) : (
+          <span />
+        )}
+      </div>
+    </div>
+  );
+
   return (
     <>
-      <div className="-mx-4 mb-3 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-        <div className="flex gap-2 pb-1 whitespace-nowrap" role="tablist" aria-label="Filter by expiry">
+      <div className="-mx-4 mb-3 overflow-x-auto px-4 [mask-image:linear-gradient(to_right,black_85%,transparent)] sm:mx-0 sm:px-0 sm:[mask-image:none]">
+        <div className="flex gap-2 pr-8 pb-1 whitespace-nowrap sm:flex-wrap sm:pr-0" role="tablist" aria-label="Filter by expiry">
           {CHIPS.map((c) => (
             <button
               key={c}
@@ -144,7 +188,7 @@ export function CustomersBoard({ rows, today, perms }: { rows: BoardRow[]; today
                     </div>
                   )}
                 </div>
-                {actions(r)}
+                {cardActions(r)}
               </li>
             ))}
           </ul>

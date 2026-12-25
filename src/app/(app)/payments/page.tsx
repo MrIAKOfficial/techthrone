@@ -70,7 +70,47 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
       {rows.length === 0 ? (
         <Empty>No payments in {formatMonth(month)}.</Empty>
       ) : (
-        <div className="card overflow-x-auto">
+        <>
+        <ul className="space-y-2 md:hidden">
+          {rows.map((p) => {
+            const faded = p.amount < 0 || reversed.has(p.payment_id);
+            return (
+              <li key={p.payment_id} className={`card p-3 ${faded ? "opacity-60" : ""}`}>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <Link className="block truncate font-semibold hover:underline" href={`/customers/${encodeURIComponent(p.customer_id)}`}>
+                      {names.get(p.customer_id) ?? p.customer_id}
+                    </Link>
+                    <div className="text-xs text-slate-500">
+                      {formatDate(p.paid_on)} · <span className="capitalize">{p.method}</span> · {p.invoice_no}
+                    </div>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <div className={`font-bold tabular-nums ${p.amount < 0 ? "text-red-600" : ""}`}>{formatMoney(p.amount)}</div>
+                    <div className="text-xs text-emerald-700 tabular-nums">profit {formatMoney(p.profit_at_payment)}</div>
+                  </div>
+                </div>
+                <div className="mt-2 flex items-center justify-between gap-2 text-xs text-slate-500">
+                  <span className="min-w-0 truncate">
+                    {p.payment_id} · by {staff.get(p.recorded_by) ?? p.recorded_by}
+                    {p.reverses_payment_id && ` · reverses ${p.reverses_payment_id}`}
+                  </span>
+                  {canReverse && p.amount > 0 && !p.reverses_payment_id && !reversed.has(p.payment_id) && (
+                    <ReasonButton
+                      action={reversePaymentAction}
+                      payload={{ payment_id: p.payment_id }}
+                      label="Reverse"
+                      title={`Reverse ${p.payment_id}`}
+                      description="Adds a negative row, re-opens the bill and restores the customer's previous expiry. Nothing is deleted."
+                    />
+                  )}
+                  {reversed.has(p.payment_id) && <Badge tone="gray">reversed</Badge>}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="card hidden overflow-x-auto md:block">
           <table className="table">
             <thead>
               <tr>
@@ -120,6 +160,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
             </tbody>
           </table>
         </div>
+        </>
       )}
     </>
   );

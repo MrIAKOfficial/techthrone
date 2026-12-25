@@ -1,5 +1,5 @@
 import { can } from "@/lib/auth/permissions";
-import { packageStats } from "@/lib/domain/derive";
+import { cycleLabel, packageStats } from "@/lib/domain/derive";
 import { formatMoney, formatPercent } from "@/lib/format";
 import { requireActor } from "@/lib/server/actor";
 import { businessTz } from "@/lib/server/deps";
@@ -37,7 +37,7 @@ export default async function PackagesPage() {
                   <div>
                     <div className="font-semibold">{p.package_name}</div>
                     <div className="text-xs text-slate-500">
-                      {p.package_id} · {p.speed || "—"} · {p.duration_days} days · {p.parent_company || "—"}
+                      {p.package_id} · {p.speed || "—"} · {cycleLabel(p)} · {p.parent_company || "—"}
                     </div>
                   </div>
                   {!p.is_active && <Badge tone="gray">retired</Badge>}
@@ -92,7 +92,7 @@ export default async function PackagesPage() {
                         {p.package_name} {!p.is_active && <Badge tone="gray">retired</Badge>}
                       </div>
                       <div className="text-xs text-slate-500">
-                        {p.package_id} · {p.speed || "—"} · {p.duration_days} days · {p.parent_company || "—"}
+                        {p.package_id} · {p.speed || "—"} · {cycleLabel(p)} · {p.parent_company || "—"}
                       </div>
                     </td>
                     <td className="text-right tabular-nums">{formatMoney(p.base_price)}</td>

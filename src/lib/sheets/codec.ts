@@ -67,7 +67,8 @@ export function decodeTable<T>(def: TableDef, values: CellValue[][]): { rows: { 
   const issues: DataIssue[] = [];
   for (let i = 1; i < values.length; i++) {
     const raw = values[i] ?? [];
-    if (raw.every((v) => v === "" || v === null || v === undefined)) continue;
+    // An unticked checkbox reads as FALSE; a row of nothing else is blank.
+    if (raw.every((v) => v === "" || v === null || v === undefined || v === false)) continue;
     const rowNumber = i + 1;
     const data: Record<string, unknown> = {};
     cols.forEach((name, c) => {

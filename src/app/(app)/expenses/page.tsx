@@ -47,7 +47,33 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
       {rows.length === 0 ? (
         <Empty>No expenses in {formatMonth(month)}.</Empty>
       ) : (
-        <div className="card overflow-x-auto">
+        <>
+        <ul className="space-y-2 md:hidden">
+          {rows.map((e) => (
+            <li key={e.expense_id} className={`card p-3 ${e.amount < 0 || reversedIds.has(e.expense_id) ? "opacity-60" : ""}`}>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="font-semibold capitalize">{e.category.replace("_", " ")}</div>
+                  <div className="truncate text-xs text-slate-500">
+                    {formatDate(e.date)}
+                    {e.parent_company && ` · ${e.parent_company}`}
+                    {e.invoice_ref && ` · ref ${e.invoice_ref}`}
+                  </div>
+                  {e.notes && <div className="mt-1 text-sm text-slate-600">{e.notes}</div>}
+                </div>
+                <div className="shrink-0 text-right font-bold tabular-nums">{formatMoney(e.amount)}</div>
+              </div>
+              <div className="mt-2 flex items-center justify-between gap-2 text-xs text-slate-500">
+                <span>{e.expense_id}</span>
+                {write && e.amount > 0 && !reversedIds.has(e.expense_id) && (
+                  <ReasonButton action={reverseExpenseAction} payload={{ expense_id: e.expense_id }} label="Reverse" title={`Reverse ${e.expense_id}`} description="Adds a negative row. The original is kept." />
+                )}
+                {reversedIds.has(e.expense_id) && <Badge tone="gray">reversed</Badge>}
+              </div>
+            </li>
+          ))}
+        </ul>
+        <div className="card hidden overflow-x-auto md:block">
           <table className="table">
             <thead>
               <tr>
@@ -83,6 +109,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
             </tbody>
           </table>
         </div>
+        </>
       )}
     </>
   );

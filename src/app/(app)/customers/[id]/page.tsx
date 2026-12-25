@@ -1,8 +1,9 @@
 import { notFound } from "next/navigation";
 import { reversePaymentAction, voidInvoiceAction } from "@/app/actions";
 import { can } from "@/lib/auth/permissions";
+import { billLines } from "@/lib/billing/charges";
 import { billUrl } from "@/lib/billing/links";
-import { customerRows } from "@/lib/domain/views";
+import { customerRows, dialogCustomer } from "@/lib/domain/views";
 import { displayWhatsapp, formatMoney } from "@/lib/format";
 import { requireActor } from "@/lib/server/actor";
 import { businessTz } from "@/lib/server/deps";
@@ -24,11 +25,9 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
   const row = customerRows(snapshot, today, origin, settingsOf(snapshot)).find((r) => r.customer_id === decodeURIComponent(id));
   if (!row) notFound();
 
-  const pkg = snapshot.packages.find((p) => p.data.package_id === row.package_id)?.data;
   const invoices = snapshot.invoices.filter((i) => i.data.customer_id === row.customer_id).map((i) => i.data).reverse();
   const payments = snapshot.payments.filter((p) => p.data.customer_id === row.customer_id).map((p) => p.data).reverse();
   const reversed = new Set(payments.map((p) => p.reverses_payment_id).filter(Boolean));
-  const open = invoices.find((i) => i.status === "unpaid");
   const canPayments = can(actor.role, "payments.read");
 
   return (
@@ -40,28 +39,15 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
             {row.customer_id} · {displayWhatsapp(row.whatsapp)} · {row.package_name}
           </>
         }
-        actions={
-          <CustomerActions
-            today={today}
-            remindUrl={can(actor.role, "invoices.generate") ? row.remind_url : ""}
-            perms={{ bill: can(actor.role, "invoices.generate"), pay: can(actor.role, "payments.record"), write: can(actor.role, "customers.write") }}
-            customer={{
-              customer_id: row.customer_id,
-              name: row.name,
-              whatsapp: row.whatsapp,
-              account_status: row.account_status,
-              expires_on: row.expires_on,
-              package_name: row.package_name,
-              sell_price: row.sell_price,
-              duration_days: pkg?.duration_days ?? 30,
-              open_invoice_no: row.open_invoice_no,
-              open_invoice_amount: row.open_invoice_amount,
-              open_period_from: open?.period_from,
-              open_period_to: open?.period_to,
-            }}
-          />
-        }
       />
+      <div className="-mt-2 mb-5">
+        <CustomerActions
+          today={today}
+          remindUrl={can(actor.role, "invoices.generate") ? row.remind_url : ""}
+          perms={{ bill: can(actor.role, "invoices.generate"), pay: can(actor.role, "payments.record"), write: can(actor.role, "customers.write") }}
+          customer={dialogCustomer(row)}
+        />
+      </div>
 
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Info label="Status">
@@ -77,7 +63,37 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
         {invoices.length === 0 ? (
           <p className="text-sm text-slate-500">No bills yet.</p>
         ) : (
-          <div className="card overflow-x-auto">
+          <>
+          <ul className="space-y-2 md:hidden">
+            {invoices.map((i) => {
+              const extras = billLines(i).filter((l) => l.kind === "charge");
+              return (
+                <li key={i.invoice_no} className={`card p-3 ${i.status === "void" ? "opacity-60" : ""}`}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <a className="font-semibold text-brand-600" href={billUrl(origin, i)} target="_blank" rel="noopener noreferrer">
+                        {i.invoice_no}
+                      </a>
+                      <div className="text-xs text-slate-500">
+                        {formatDate(i.period_from)} – {formatDate(i.period_to)}
+                      </div>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <div className="font-bold tabular-nums">{formatMoney(i.amount, i.currency)}</div>
+                      <Badge tone={i.status === "paid" ? "green" : i.status === "void" ? "gray" : "amber"}>{i.status}</Badge>
+                    </div>
+                  </div>
+                  {extras.length > 0 && <div className="mt-1.5 text-xs text-slate-500">Includes {extras.map((l) => `${l.label} ${l.amount < 0 ? "−" : "+"}${formatMoney(Math.abs(l.amount))}`).join(", ")}</div>}
+                  {i.status === "unpaid" && can(actor.role, "invoices.void") && (
+                    <div className="mt-2 flex justify-end">
+                      <ReasonButton action={voidInvoiceAction} payload={{ invoice_no: i.invoice_no }} label="Void" title={`Void ${i.invoice_no}`} description="The bill link will show VOID. The customer can be billed again." />
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          <div className="card hidden overflow-x-auto md:block">
             <table className="table">
               <thead>
                 <tr>
@@ -100,7 +116,10 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
                     <td className="text-slate-600">
                       {formatDate(i.period_from)} – {formatDate(i.period_to)}
                     </td>
-                    <td className="tabular-nums">{formatMoney(i.amount, i.currency)}</td>
+                    <td className="tabular-nums">
+                      {formatMoney(i.amount, i.currency)}
+                      {billLines(i).length > 1 && <div className="text-xs text-slate-500">incl. {billLines(i).filter((l) => l.kind === "charge").map((l) => l.label).join(", ")}</div>}
+                    </td>
                     <td>
                       <Badge tone={i.status === "paid" ? "green" : i.status === "void" ? "gray" : "amber"}>{i.status}</Badge>
                     </td>
@@ -114,6 +133,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
               </tbody>
             </table>
           </div>
+          </>
         )}
       </section>
 
@@ -123,7 +143,39 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
           {payments.length === 0 ? (
             <p className="text-sm text-slate-500">No payments yet.</p>
           ) : (
-            <div className="card overflow-x-auto">
+            <>
+            <ul className="space-y-2 md:hidden">
+              {payments.map((p) => (
+                <li key={p.payment_id} className={`card p-3 ${p.amount < 0 || reversed.has(p.payment_id) ? "opacity-60" : ""}`}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="font-semibold">{formatDate(p.paid_on)}</div>
+                      <div className="text-xs text-slate-500">
+                        <span className="capitalize">{p.method}</span> · {p.invoice_no} · {p.payment_id}
+                        {p.reverses_payment_id && ` · reverses ${p.reverses_payment_id}`}
+                      </div>
+                    </div>
+                    <div className="shrink-0 font-bold tabular-nums">{formatMoney(p.amount)}</div>
+                  </div>
+                  <div className="mt-2 flex items-center justify-between gap-2 text-xs text-slate-500">
+                    <span>
+                      {formatDate(p.period_from)} – {formatDate(p.period_to)}
+                    </span>
+                    {p.amount > 0 && !p.reverses_payment_id && !reversed.has(p.payment_id) && can(actor.role, "payments.reverse") && (
+                      <ReasonButton
+                        action={reversePaymentAction}
+                        payload={{ payment_id: p.payment_id }}
+                        label="Reverse"
+                        title={`Reverse ${p.payment_id}`}
+                        description="Adds a negative payment row, re-opens the bill and restores the previous expiry date. The original row is kept."
+                      />
+                    )}
+                    {reversed.has(p.payment_id) && <Badge tone="gray">reversed</Badge>}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <div className="card hidden overflow-x-auto md:block">
               <table className="table">
                 <thead>
                   <tr>
@@ -166,6 +218,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </section>
       )}

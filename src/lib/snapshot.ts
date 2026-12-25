@@ -70,6 +70,8 @@ export function sheetIdOf(snapshot: Pick<Snapshot, "sheets">, title: string): nu
 
 export interface SettingsMap {
   brand_name: string;
+  brand_tagline: string;
+  payment_accounts: string;
   currency: string;
   invoice_prefix: string;
   invoice_due_days: number;

@@ -19,6 +19,15 @@ describe("setup-workbook", () => {
     expect(snap.audit.length).toBeGreaterThan(0);
   });
 
+  it("adds no checkbox validation (it would fill ~1000 rows with FALSE)", async () => {
+    const client = new FakeSheetsClient();
+    await setupWorkbook(client, { tz: "Asia/Karachi", ownerEmail: "owner@example.com" });
+    const all = Object.values(TABLES).flatMap((d) => client.sheet(d.name)!.validations) as { rule?: { condition: { type: string } } }[];
+    expect(all.some((v) => v.rule?.condition.type === "BOOLEAN")).toBe(false);
+    // The bool column gets a rule-less request, which clears an older checkbox.
+    expect(client.sheet("Packages")!.validations.some((v) => !(v as { rule?: unknown }).rule)).toBe(true);
+  });
+
   it("is safe to re-run and never touches data rows", async () => {
     const client = new FakeSheetsClient();
     await setupWorkbook(client, { tz: "Asia/Karachi", ownerEmail: "o@example.com" });

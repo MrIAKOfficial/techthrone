@@ -107,7 +107,10 @@ export async function setupWorkbook(client: SheetsClient, opts: SetupOptions): P
           },
         });
       } else if (column.kind === "bool") {
-        requests.push({ setDataValidation: { range, rule: { condition: { type: "BOOLEAN" }, strict: true, showCustomUi: true } } });
+        // No checkboxes: Sheets fills every empty checkbox cell with FALSE, so a
+        // whole column of them makes ~1000 blank rows count as data and pushes
+        // appended rows below them. Clear any that an older setup added.
+        requests.push({ setDataValidation: { range } });
       }
       if (column.kind === "int") {
         requests.push({

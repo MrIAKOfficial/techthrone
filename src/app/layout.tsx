@@ -10,6 +10,8 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  // Lets the bottom bar pad for the iPhone home indicator (env(safe-area-inset-bottom)).
+  viewportFit: "cover",
   themeColor: "#0f172a",
 };
 

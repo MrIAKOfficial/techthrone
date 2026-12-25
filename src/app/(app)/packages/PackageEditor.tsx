@@ -5,7 +5,7 @@ import { useState } from "react";
 import { createPackageAction, updatePackageAction } from "@/app/actions";
 import { FormError, Modal } from "@/components/Modal";
 import { formToObject, useAction } from "@/components/hooks";
-import type { Package } from "@/lib/schema";
+import type { BillingCycle, Package } from "@/lib/schema";
 
 export function PackageEditor({ pkg, label, className }: { pkg?: Package; label: string; className: string }) {
   const router = useRouter();
@@ -15,6 +15,7 @@ export function PackageEditor({ pkg, label, className }: { pkg?: Package; label:
   const { pending, error } = pkg ? update : create;
   const [base, setBase] = useState(pkg?.base_price ?? 0);
   const [sell, setSell] = useState(pkg?.sell_price ?? 0);
+  const [cycle, setCycle] = useState<BillingCycle>(pkg?.billing_cycle ?? "monthly");
   const profit = sell - base;
 
   return (
@@ -51,11 +52,24 @@ export function PackageEditor({ pkg, label, className }: { pkg?: Package; label:
               <input id="speed" name="speed" className="input" defaultValue={pkg?.speed} placeholder="20 Mbps" maxLength={40} />
             </div>
             <div>
-              <label className="label" htmlFor="duration_days">
-                Duration (days)
+              <label className="label" htmlFor="billing_cycle">
+                Billing
               </label>
-              <input id="duration_days" name="duration_days" className="input" inputMode="numeric" defaultValue={pkg?.duration_days ?? 30} required />
+              <select id="billing_cycle" name="billing_cycle" className="input" value={cycle} onChange={(e) => setCycle(e.target.value as BillingCycle)}>
+                <option value="monthly">Monthly</option>
+                <option value="days">Fixed number of days</option>
+              </select>
             </div>
+            {cycle === "days" ? (
+              <div className="col-span-2">
+                <label className="label" htmlFor="duration_days">
+                  Duration (days)
+                </label>
+                <input id="duration_days" name="duration_days" className="input" inputMode="numeric" defaultValue={pkg?.duration_days ?? 30} required />
+              </div>
+            ) : (
+              <p className="col-span-2 -mt-1 text-xs text-slate-500">Each term ends on the same date next month (15 Jan → 15 Feb → 15 Mar), so it is 28–31 days depending on the month.</p>
+            )}
             <div>
               <label className="label" htmlFor="base_price">
                 Base price (you pay)
@@ -70,7 +84,7 @@ export function PackageEditor({ pkg, label, className }: { pkg?: Package; label:
             </div>
           </div>
           <p className={`text-sm ${profit < 0 ? "text-red-600" : "text-slate-600"}`}>
-            Profit per term: <strong>Rs {profit.toLocaleString()}</strong>
+            Profit per {cycle === "monthly" ? "month" : "term"}: <strong>Rs {profit.toLocaleString()}</strong>
             {sell > 0 && ` (${((profit / sell) * 100).toFixed(1)}% margin)`}
           </p>
           <div>

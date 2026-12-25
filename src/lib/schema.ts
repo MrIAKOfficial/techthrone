@@ -49,6 +49,8 @@ export const PAYMENT_METHODS = ["easypaisa", "jazzcash", "bank", "cash", "other"
 export const ROLES = ["owner", "manager", "collector", "viewer"] as const;
 export const STAFF_STATUSES = ["active", "disabled"] as const;
 export const CONNECTION_TYPES = ["fiber", "wireless", "cable", "dsl", "other"] as const;
+/** monthly: same date next month (28–31 days). days: a fixed duration_days. */
+export const BILLING_CYCLES = ["monthly", "days"] as const;
 export const EXPENSE_CATEGORIES = ["parent_company", "hardware", "fuel", "salary", "rent", "utilities", "other"] as const;
 
 export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
@@ -56,6 +58,7 @@ export type BillStatus = (typeof BILL_STATUSES)[number];
 export type InvoiceStatus = (typeof INVOICE_STATUSES)[number];
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 export type Role = (typeof ROLES)[number];
+export type BillingCycle = (typeof BILLING_CYCLES)[number];
 
 export const Customers = table({
   name: "Customers",
@@ -80,6 +83,9 @@ export const Customers = table({
     joined_on: col.date(),
     notes: col.text(),
     request_id: col.text(),
+    // Columns added later go after request_id: data is addressed by position.
+    /** Day of month the term renews on (1–31); 0 = not yet known. */
+    billing_day: col.int(),
   },
 });
 
@@ -100,6 +106,7 @@ export const Packages = table({
     parent_company: col.text(),
     notes: col.text(),
     request_id: col.text(),
+    billing_cycle: col.enumOf(BILLING_CYCLES, "monthly"),
   },
 });
 
@@ -124,6 +131,10 @@ export const Invoices = table({
     created_at: col.timestamp(),
     paid_on: col.date(),
     request_id: col.text(),
+    /** The package line; amount = package_amount + Σ extra charges. 0 on older bills. */
+    package_amount: col.int(),
+    /** JSON [{"label":"Router repair","amount":500}]; negative amounts are discounts. */
+    extra_charges: col.text(),
   },
 });
 
@@ -272,9 +283,14 @@ export const SETTING_DEFAULTS: Record<string, { value: string; description: stri
   invoice_due_days: { value: "3", description: "Days after issue that a bill is due" },
   support_whatsapp: { value: "", description: "Support WhatsApp number (digits with country code)" },
   support_email: { value: "", description: "Support email printed on bills" },
+  brand_tagline: { value: "", description: "Line under the brand name on bills, e.g. Powered by …" },
+  payment_accounts: {
+    value: "",
+    description: "Accounts customers can pay into, one per line: Name | Account holder | Account number",
+  },
   payment_methods: {
-    value: "Easypaisa / JazzCash / Bank transfer / Cash",
-    description: "Payment instructions printed on bills",
+    value: "",
+    description: "Extra payment instructions printed under the accounts, e.g. cash at the office",
   },
   bill_note: { value: "Thank you for staying connected.", description: "Footer note printed on bills" },
   app_url: { value: "", description: "Public base URL of this app, e.g. https://billing.example.com" },

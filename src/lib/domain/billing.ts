@@ -6,8 +6,9 @@ import type { Transaction } from "@/lib/pipeline/tx";
 import { PAYMENT_METHODS, type Customer, type Invoice, type Package, type Payment } from "@/lib/schema";
 import { findRow, settingsOf, type Row, type Snapshot } from "@/lib/snapshot";
 import { addDays, daysBetween, timestampIn, todayIn } from "@/lib/time";
+import { chargesSchema, chargesTotal, parseCharges, serialiseCharges, type Charge } from "@/lib/billing/charges";
 import { optionalDate, optionalText, positiveMoney, reason } from "./common";
-import { nextPeriod } from "./derive";
+import { billingAnchor, nextPeriod } from "./derive";
 
 // ───────────────────────────── helpers ─────────────────────────────
 
@@ -27,17 +28,30 @@ export function openInvoiceOf(snapshot: Snapshot, customerId: string): Row<Invoi
   return snapshot.invoices.find((i) => i.data.customer_id === customerId && i.data.status === "unpaid");
 }
 
+export interface BillCharges {
+  /** The package line; defaults to the package's sell price. */
+  package_amount?: number;
+  charges?: Charge[];
+}
+
+/** Package line + extras → the stored fields. A bill must come to more than zero. */
+function priced(packageAmount: number, charges: Charge[]) {
+  const amount = packageAmount + chargesTotal(charges);
+  if (amount <= 0) throw invalid("The bill total must be more than zero. Reduce the discount.");
+  return { amount, package_amount: packageAmount, extra_charges: serialiseCharges(charges) };
+}
+
 /** Queue a new invoice for the customer's next period. Pure planning: no I/O. */
-function buildInvoice(tx: Transaction, snapshot: Snapshot, customer: Customer, today: string): Invoice {
+function buildInvoice(tx: Transaction, snapshot: Snapshot, customer: Customer, today: string, edit: BillCharges = {}): Invoice {
   const settings = settingsOf(snapshot);
   const pkg = packageOf(snapshot, customer.package_id);
-  const period = nextPeriod(customer.expires_on, today, pkg.duration_days);
+  const period = nextPeriod(customer.expires_on, today, pkg, customer.billing_day);
   return tx.insert("invoices", {
     invoice_no: tx.nextId("invoices", `${settings.invoice_prefix}-`),
     customer_id: customer.customer_id,
     package_id: pkg.package_id,
     package_name: pkg.package_name,
-    amount: pkg.sell_price,
+    ...priced(edit.package_amount ?? pkg.sell_price, edit.charges ?? []),
     currency: settings.currency,
     issued_on: today,
     due_on: addDays(today, settings.invoice_due_days),
@@ -56,6 +70,13 @@ const generateInput = z.object({
   customer_id: z.string().trim().min(1),
   /** Void the open invoice and issue a fresh one (new period, current price). */
   replace: z.coerce.boolean().optional().default(false),
+  /**
+   * Edited lines from the send dialog. Omitted: a new bill is priced from the
+   * package and an open bill is re-sent unchanged. Given: applied to the new
+   * bill, or to the open bill before re-sending it.
+   */
+  package_amount: z.coerce.number().int("Whole rupees only").min(0).max(10_000_000).optional(),
+  charges: chargesSchema.optional(),
 });
 
 export interface GenerateResult {
@@ -75,20 +96,33 @@ export const generateInvoice: Operation<z.infer<typeof generateInput>, GenerateR
     const today = todayIn(tz, now);
 
     const open = openInvoiceOf(snapshot, customer.customer_id);
-    if (open && !input.replace) return { invoice: open.data, customer, reused: true };
+    const edited = input.package_amount !== undefined || input.charges !== undefined;
+    if (open && !input.replace) {
+      if (!edited) return { invoice: open.data, customer, reused: true };
+      const before = { amount: open.data.amount, package_amount: open.data.package_amount, extra_charges: open.data.extra_charges };
+      const pkgLine = input.package_amount ?? (open.data.package_amount || open.data.amount - chargesTotal(parseCharges(open.data.extra_charges)));
+      const after = priced(pkgLine, input.charges ?? parseCharges(open.data.extra_charges));
+      if (after.amount === before.amount && after.package_amount === before.package_amount && after.extra_charges === before.extra_charges) {
+        return { invoice: open.data, customer, reused: true };
+      }
+      const invoice = tx.update("invoices", open, { ...open.data, ...after });
+      tx.audit({ action: "invoice.edit", targetType: "invoice", targetId: invoice.invoice_no, before, after });
+      return { invoice, customer, reused: true };
+    }
     if (open) {
       tx.update("invoices", open, { ...open.data, status: "void" });
       tx.audit({ action: "invoice.void", targetType: "invoice", targetId: open.data.invoice_no, before: { status: "unpaid" }, after: { status: "void" }, reason: "Replaced by a new bill" });
     }
 
-    const invoice = buildInvoice(tx, snapshot, customer, today);
+    const invoice = buildInvoice(tx, snapshot, customer, today, { package_amount: input.package_amount, charges: input.charges });
     const next = tx.update("customers", row, { ...customer, bill_status: "unpaid", last_invoice_no: invoice.invoice_no });
     tx.audit({ action: "invoice.generate", targetType: "invoice", targetId: invoice.invoice_no, after: { ...invoice, token: "(hidden)" } });
     return { invoice, customer: next, reused: false };
   },
   recover({ snapshot, requestId, input }) {
-    const invoice = snapshot.invoices.find((i) => i.data.request_id === requestId)?.data ?? openInvoiceOf(snapshot, input.customer_id)!.data;
-    return { invoice, customer: customerRow(snapshot, input.customer_id).data, reused: false };
+    const created = snapshot.invoices.find((i) => i.data.request_id === requestId)?.data;
+    const invoice = created ?? openInvoiceOf(snapshot, input.customer_id)!.data;
+    return { invoice, customer: customerRow(snapshot, input.customer_id).data, reused: !created };
   },
 };
 
@@ -198,6 +232,7 @@ export const recordPayment: Operation<z.infer<typeof recordInput>, RecordResult>
       ...customer,
       activated_on: invoice.period_from,
       expires_on: invoice.period_to,
+      billing_day: billingAnchor(invoice.period_from, customer.billing_day),
       bill_status: "paid",
       last_invoice_no: invoice.invoice_no,
     });
@@ -207,7 +242,13 @@ export const recordPayment: Operation<z.infer<typeof recordInput>, RecordResult>
       targetType: "payment",
       targetId: payment.payment_id,
       // before_json carries the term being replaced: a reversal restores it.
-      before: { customer_id: customer.customer_id, activated_on: customer.activated_on, expires_on: customer.expires_on, bill_status: customer.bill_status },
+      before: {
+        customer_id: customer.customer_id,
+        activated_on: customer.activated_on,
+        expires_on: customer.expires_on,
+        billing_day: customer.billing_day,
+        bill_status: customer.bill_status,
+      },
       after: payment,
     });
     return { payment, invoice: paidInvoice, customer: nextCustomer };
@@ -269,7 +310,7 @@ export const reversePayment: Operation<z.infer<typeof reverseInput>, { reversal:
     // Restore the term the payment replaced, from the payment's own audit row.
     const custRow = customerRow(snapshot, orig.customer_id);
     const auditRow = snapshot.audit.find((a) => a.data.action === "payment.record" && a.data.target_id === orig.payment_id);
-    let before: { activated_on?: string; expires_on?: string } = {};
+    let before: { activated_on?: string; expires_on?: string; billing_day?: number } = {};
     try {
       before = auditRow?.data.before_json ? JSON.parse(auditRow.data.before_json) : {};
     } catch {
@@ -278,6 +319,7 @@ export const reversePayment: Operation<z.infer<typeof reverseInput>, { reversal:
     const restored = {
       activated_on: typeof before.activated_on === "string" ? before.activated_on : "",
       expires_on: typeof before.expires_on === "string" ? before.expires_on : orig.period_from,
+      billing_day: typeof before.billing_day === "number" ? before.billing_day : custRow.data.billing_day,
     };
     const nextCustomer = tx.update("customers", custRow, {
       ...custRow.data,

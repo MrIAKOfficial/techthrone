@@ -3,7 +3,12 @@ import { createPackage, updatePackage } from "@/lib/domain/packages";
 import { createCustomer, setCustomerStatus, updateCustomer } from "@/lib/domain/customers";
 import { generateInvoice, recordPayment, reversePayment, voidInvoice } from "@/lib/domain/billing";
 import { recordExpense, reverseExpense, updateSettings, upsertStaff } from "@/lib/domain/admin";
-import { chipCounts, daysLeft, inChip, nextPeriod, packageStats } from "@/lib/domain/derive";
+import { billingAnchor, chipCounts, daysLeft, inChip, nextPeriod, packageStats } from "@/lib/domain/derive";
+import { addMonths } from "@/lib/time";
+import { billLines, parseCharges } from "@/lib/billing/charges";
+import { parseAccounts, serialiseAccounts } from "@/lib/billing/accounts";
+import { billMessage } from "@/lib/billing/links";
+import { settingsOf } from "@/lib/snapshot";
 import { can, ROLE_PERMISSIONS } from "@/lib/auth/permissions";
 import { createWorld, type World } from "@/lib/testing/world";
 
@@ -24,30 +29,59 @@ async function seed(w: World, customer: Partial<Record<string, string>> = {}) {
   return { pkg, c };
 }
 
+const MONTHLY = { billing_cycle: "monthly", duration_days: 30 } as const;
+const DAYS30 = { billing_cycle: "days", duration_days: 30 } as const;
+
 describe("renewal rule", () => {
   it("adds onto the current term when time is left", () => {
-    expect(nextPeriod("2026-03-15", TODAY, 30)).toEqual({ from: "2026-03-15", to: "2026-04-14" });
+    expect(nextPeriod("2026-03-15", TODAY, MONTHLY)).toEqual({ from: "2026-03-15", to: "2026-04-15" });
+    expect(nextPeriod("2026-03-15", TODAY, DAYS30)).toEqual({ from: "2026-03-15", to: "2026-04-14" });
   });
   it("starts today when the term has lapsed or ends today", () => {
-    expect(nextPeriod("2026-03-01", TODAY, 30)).toEqual({ from: TODAY, to: "2026-04-09" });
-    expect(nextPeriod(TODAY, TODAY, 30)).toEqual({ from: TODAY, to: "2026-04-09" });
-    expect(nextPeriod("", TODAY, 30)).toEqual({ from: TODAY, to: "2026-04-09" });
+    expect(nextPeriod("2026-03-01", TODAY, MONTHLY)).toEqual({ from: TODAY, to: "2026-04-10" });
+    expect(nextPeriod(TODAY, TODAY, MONTHLY)).toEqual({ from: TODAY, to: "2026-04-10" });
+    expect(nextPeriod("", TODAY, MONTHLY)).toEqual({ from: TODAY, to: "2026-04-10" });
+    expect(nextPeriod("", TODAY, DAYS30)).toEqual({ from: TODAY, to: "2026-04-09" });
+  });
+  it("a monthly term follows the calendar: 28, 29, 30 or 31 days", () => {
+    expect(nextPeriod("2027-01-15", "2027-01-01", MONTHLY).to).toBe("2027-02-15"); // 31 days
+    expect(nextPeriod("2027-02-15", "2027-02-01", MONTHLY).to).toBe("2027-03-15"); // 28 days
+    expect(nextPeriod("2028-02-15", "2028-02-01", MONTHLY).to).toBe("2028-03-15"); // 29 days, leap year
+    expect(nextPeriod("2027-04-15", "2027-04-01", MONTHLY).to).toBe("2027-05-15"); // 30 days
+  });
+  it("a month-end customer clamps in short months and returns to their day", () => {
+    // Billed on the 31st: Jan 31 → Feb 28 → Mar 31 → Apr 30 → May 31.
+    expect(nextPeriod("2027-01-31", "2027-01-20", MONTHLY, 31).to).toBe("2027-02-28");
+    expect(nextPeriod("2027-02-28", "2027-02-20", MONTHLY, 31).to).toBe("2027-03-31");
+    expect(nextPeriod("2027-03-31", "2027-03-20", MONTHLY, 31).to).toBe("2027-04-30");
+    expect(nextPeriod("2027-04-30", "2027-04-20", MONTHLY, 31).to).toBe("2027-05-31");
+    // Without a stored day the expiry's own day is used.
+    expect(nextPeriod("2027-02-28", "2027-02-20", MONTHLY).to).toBe("2027-03-28");
+    // A stored day that no longer matches the expiry (hand-edited) is ignored.
+    expect(nextPeriod("2027-03-12", "2027-03-01", MONTHLY, 31).to).toBe("2027-04-12");
+  });
+  it("time helpers", () => {
+    expect(addMonths("2027-01-31", 1)).toBe("2027-02-28");
+    expect(addMonths("2027-12-15", 1)).toBe("2028-01-15");
+    expect(addMonths("2028-01-30", 1, 31)).toBe("2028-02-29");
+    expect(billingAnchor("2027-02-28", 30)).toBe(30);
+    expect(billingAnchor("2027-02-27", 30)).toBe(27);
   });
 
   it("paying early never loses days", async () => {
     const w = await createWorld();
     const { c } = await seed(w, { expires_on: "2026-03-15", activated_on: "2026-02-13" });
     const { invoice } = await w.value(generateInvoice, { customer_id: c.customer_id });
-    expect(invoice).toMatchObject({ period_from: "2026-03-15", period_to: "2026-04-14", amount: 2500, due_on: "2026-03-13" });
+    expect(invoice).toMatchObject({ period_from: "2026-03-15", period_to: "2026-04-15", amount: 2500, due_on: "2026-03-13" });
     const { customer } = await w.value(recordPayment, { customer_id: c.customer_id, method: "easypaisa" });
-    expect(customer).toMatchObject({ activated_on: "2026-03-15", expires_on: "2026-04-14", bill_status: "paid" });
+    expect(customer).toMatchObject({ activated_on: "2026-03-15", expires_on: "2026-04-15", bill_status: "paid", billing_day: 15 });
   });
 
   it("a lapsed customer restarts from today", async () => {
     const w = await createWorld();
     const { c } = await seed(w, { expires_on: "2026-02-20", activated_on: "2026-01-21" });
     const { customer } = await w.value(recordPayment, { customer_id: c.customer_id, method: "cash" });
-    expect(customer).toMatchObject({ activated_on: TODAY, expires_on: "2026-04-09" });
+    expect(customer).toMatchObject({ activated_on: TODAY, expires_on: "2026-04-10" });
   });
 
   it("activates the period locked on the invoice, even if paid days later", async () => {
@@ -101,6 +135,89 @@ describe("bills", () => {
   });
 });
 
+describe("bill charges", () => {
+  it("adds extra charges and discounts to a new bill", async () => {
+    const w = await createWorld();
+    const { c } = await seed(w);
+    const { invoice } = await w.value(generateInvoice, {
+      customer_id: c.customer_id,
+      charges: [
+        { label: "Wire change", amount: 800 },
+        { label: "Loyalty discount", amount: -300 },
+      ],
+    });
+    expect(invoice).toMatchObject({ amount: 3000, package_amount: 2500 });
+    expect(billLines(invoice)).toEqual([
+      { label: "Fiber 20", amount: 2500, kind: "package" },
+      { label: "Wire change", amount: 800, kind: "charge" },
+      { label: "Loyalty discount", amount: -300, kind: "charge" },
+    ]);
+    // The payment defaults to the full bill; the term is still one month.
+    const { payment } = await w.value(recordPayment, { customer_id: c.customer_id, method: "cash" });
+    expect(payment).toMatchObject({ amount: 3000, sell_price_at_payment: 3000, profit_at_payment: 1200 });
+  });
+
+  it("edits the open bill when re-sending, with an audit row", async () => {
+    const w = await createWorld();
+    const { c } = await seed(w);
+    const first = await w.value(generateInvoice, { customer_id: c.customer_id });
+    const edited = await w.value(generateInvoice, { customer_id: c.customer_id, package_amount: 2400, charges: [{ label: "Router repair", amount: 500 }] });
+    expect(edited.reused).toBe(true);
+    expect(edited.invoice).toMatchObject({ invoice_no: first.invoice.invoice_no, amount: 2900, package_amount: 2400 });
+    const snap = await w.snapshot();
+    expect(snap.invoices).toHaveLength(1);
+    expect(snap.audit.some((a) => a.data.action === "invoice.edit" && a.data.target_id === first.invoice.invoice_no)).toBe(true);
+    // Re-sending unchanged writes nothing new.
+    const again = await w.value(generateInvoice, { customer_id: c.customer_id, package_amount: 2400, charges: [{ label: "Router repair", amount: 500 }] });
+    expect(again.invoice.amount).toBe(2900);
+    expect((await w.snapshot()).audit.filter((a) => a.data.action === "invoice.edit")).toHaveLength(1);
+  });
+
+  it("refuses a bill that comes to zero or less, and bad lines", async () => {
+    const w = await createWorld();
+    const { c } = await seed(w);
+    await expect(w.value(generateInvoice, { customer_id: c.customer_id, charges: [{ label: "Discount", amount: -2500 }] })).rejects.toThrow(/more than zero/);
+    await expect(w.value(generateInvoice, { customer_id: c.customer_id, charges: [{ label: "", amount: 100 }] })).rejects.toThrow();
+    await expect(w.value(generateInvoice, { customer_id: c.customer_id, charges: [{ label: "Fee", amount: 0 }] })).rejects.toThrow();
+  });
+
+  it("reads older bills (no package_amount) as a single package line", () => {
+    expect(billLines({ package_name: "Old", amount: 2000, package_amount: 0, extra_charges: "" })).toEqual([{ label: "Old", amount: 2000, kind: "package" }]);
+    expect(parseCharges("not json")).toEqual([]);
+  });
+});
+
+describe("monthly billing day", () => {
+  it("a 31st customer pays Feb 28 and returns to the 31st; a reversal restores the day", async () => {
+    const w = await createWorld();
+    w.setNow("2027-01-25T07:00:00Z");
+    const { c } = await seed(w, { activated_on: "2026-12-31", expires_on: "2027-01-31" });
+    expect(c.billing_day).toBe(31);
+    let r = await w.value(recordPayment, { customer_id: c.customer_id, method: "cash" });
+    expect(r.customer).toMatchObject({ expires_on: "2027-02-28", billing_day: 31 });
+    w.setNow("2027-02-25T07:00:00Z");
+    r = await w.value(recordPayment, { customer_id: c.customer_id, method: "cash" });
+    expect(r.customer).toMatchObject({ activated_on: "2027-02-28", expires_on: "2027-03-31", billing_day: 31 });
+    const { customer } = await w.value(reversePayment, { payment_id: r.payment.payment_id, reason: "Entered twice" });
+    expect(customer).toMatchObject({ expires_on: "2027-02-28", billing_day: 31 });
+  });
+
+  it("a lapsed customer's billing day moves to the day they restart", async () => {
+    const w = await createWorld();
+    const { c } = await seed(w, { expires_on: "2026-02-20" });
+    const { customer } = await w.value(recordPayment, { customer_id: c.customer_id, method: "cash" });
+    expect(customer).toMatchObject({ expires_on: "2026-04-10", billing_day: 10 });
+  });
+
+  it("fixed-day packages still run their duration", async () => {
+    const w = await createWorld();
+    const { package: pkg } = await w.value(createPackage, { package_name: "Weekly", base_price: 300, sell_price: 500, billing_cycle: "days", duration_days: 7 });
+    const { customer: c } = await w.value(createCustomer, { name: "Sara", whatsapp: "03007654321", package_id: pkg.package_id });
+    const { customer } = await w.value(recordPayment, { customer_id: c.customer_id, method: "cash" });
+    expect(customer.expires_on).toBe("2026-03-17");
+  });
+});
+
 describe("payments", () => {
   it("snapshots the economics at the moment of payment", async () => {
     const w = await createWorld();
@@ -123,7 +240,7 @@ describe("payments", () => {
     expect(b.result.payment.payment_id).toBe(a.result.payment.payment_id);
     const snap = await w.snapshot();
     expect(snap.payments).toHaveLength(1);
-    expect(snap.customers[0]!.data.expires_on).toBe("2026-04-09"); // moved once, not twice
+    expect(snap.customers[0]!.data.expires_on).toBe("2026-04-10"); // moved once, not twice
   });
 
   it("a second, different payment for a paid invoice is refused", async () => {
@@ -283,5 +400,40 @@ describe("derived views", () => {
     const stats = packageStats(pkg, snap.customers.map((c) => c.data), TODAY);
     expect(stats).toMatchObject({ profit: 700, activeCount: 1, monthlyProfit: 700, monthlyRevenue: 2500 });
     expect(stats.margin).toBeCloseTo(0.28);
+  });
+});
+
+describe("payment accounts", () => {
+  const SETTING = "Easypaisa | Ihtisham Hussain | 03401414945\nJazzCash | Ihtisham Hussain | 03021414343\nbad line\nMeezan Bank | Ihtisham Hussain | 00300110107620";
+
+  it("parses one account per line and recognises the brand", () => {
+    const a = parseAccounts(SETTING);
+    expect(a.map((x) => [x.name, x.number, x.brand])).toEqual([
+      ["Easypaisa", "03401414945", "easypaisa"],
+      ["JazzCash", "03021414343", "jazzcash"],
+      ["Meezan Bank", "00300110107620", "meezan"],
+    ]);
+    expect(serialiseAccounts([{ name: "Bank | Alfalah", holder: "A", number: "087 91" }])).toBe("Bank   Alfalah | A | 087 91");
+  });
+
+  it("the bill message lists the charges, the total and the accounts", async () => {
+    const w = await createWorld();
+    const { c } = await seed(w);
+    await w.value(updateSettings, { values: { payment_accounts: SETTING, brand_name: "MS Internet" } });
+    const { invoice } = await w.value(generateInvoice, { customer_id: c.customer_id, charges: [{ label: "Router repair", amount: 500 }] });
+    const settings = settingsOf(await w.snapshot());
+    const msg = billMessage(settings, c, invoice, "https://x/bill");
+    expect(msg).toContain("Router repair: PKR 500");
+    expect(msg).toContain("*Total: PKR 3,000*");
+    expect(msg).toContain("Easypaisa: 03401414945 (Ihtisham Hussain)");
+    expect(msg).toContain("Meezan Bank: 00300110107620");
+    expect(msg).not.toContain("bad line");
+  });
+
+  it("the settings operation stores accounts normalised and rejects unusable input", async () => {
+    const w = await createWorld();
+    await w.value(updateSettings, { values: { payment_accounts: "  Easypaisa |  Ihtisham | 0340  \n\n" } });
+    expect(settingsOf(await w.snapshot()).payment_accounts).toBe("Easypaisa | Ihtisham | 0340");
+    await expect(w.value(updateSettings, { values: { payment_accounts: "just a name" } })).rejects.toThrow(/name and an account number/);
   });
 });

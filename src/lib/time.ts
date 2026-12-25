@@ -38,6 +38,35 @@ export function addDays(date: IsoDate, days: number): IsoDate {
   return fromUtcMs(toUtcMs(date) + Math.trunc(days) * MS_PER_DAY);
 }
 
+/** Day of the month, 1–31. */
+export function dayOf(date: IsoDate): number {
+  return Number(date.slice(8, 10));
+}
+
+export function daysInMonth(year: number, month1: number): number {
+  return new Date(Date.UTC(year, month1, 0)).getUTCDate();
+}
+
+/** True when `date` is the last day of its month. */
+export function isMonthEnd(date: IsoDate): boolean {
+  const [y, m] = date.split("-").map(Number) as [number, number];
+  return dayOf(date) === daysInMonth(y, m);
+}
+
+/**
+ * `months` calendar months after `date`, landing on `anchorDay` (default: the
+ * date's own day), clamped to the month's length: Jan 31 + 1 → Feb 28/29.
+ */
+export function addMonths(date: IsoDate, months: number, anchorDay: number = dayOf(date)): IsoDate {
+  toUtcMs(date); // validates
+  const [y, m] = date.split("-").map(Number) as [number, number];
+  const idx = y * 12 + (m - 1) + Math.trunc(months);
+  const ny = Math.floor(idx / 12);
+  const nm = (idx % 12) + 1;
+  const day = Math.min(Math.max(1, Math.trunc(anchorDay)), daysInMonth(ny, nm));
+  return fromUtcMs(Date.UTC(ny, nm - 1, day));
+}
+
 /** b − a in whole days. */
 export function daysBetween(a: IsoDate, b: IsoDate): number {
   return Math.round((toUtcMs(b) - toUtcMs(a)) / MS_PER_DAY);

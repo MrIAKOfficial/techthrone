@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Operation } from "@/lib/pipeline/execute";
 import { conflict, notFound } from "@/lib/pipeline/errors";
+import { BILLING_CYCLES } from "@/lib/schema";
 import type { Package } from "@/lib/schema";
 import { findRow } from "@/lib/snapshot";
 import { boolish, money, optionalText, requiredText } from "./common";
@@ -10,7 +11,9 @@ const fields = {
   speed: optionalText(40),
   base_price: money,
   sell_price: money,
-  duration_days: z.coerce.number().int().min(1, "At least 1 day").max(366),
+  billing_cycle: z.enum(BILLING_CYCLES).optional().default("monthly"),
+  /** Only used by "days" packages; kept for them and for older rows. */
+  duration_days: z.coerce.number().int().min(1, "At least 1 day").max(366).optional().default(30),
   is_active: boolish.default(true),
   parent_company: optionalText(80),
   notes: optionalText(500),

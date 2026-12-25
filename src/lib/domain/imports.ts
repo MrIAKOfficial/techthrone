@@ -140,7 +140,9 @@ export function planImport(csv: string, snapshot: Pick<Snapshot, "customers" | "
     }
 
     if (existing) {
-      const next = { ...existing, ...incoming } as Customer;
+      const merged = { ...existing, ...incoming } as Customer;
+      const next: Customer =
+        incoming.expires_on && incoming.expires_on !== existing.expires_on ? { ...merged, billing_day: Number(incoming.expires_on.slice(8, 10)) } : merged;
       const changes = EDITABLE.filter((f) => next[f] !== existing[f]);
       if (next.activated_on && next.expires_on && next.expires_on < next.activated_on) {
         reject("expires_on is before activated_on");
@@ -186,6 +188,7 @@ export function planImport(csv: string, snapshot: Pick<Snapshot, "customers" | "
         joined_on: incoming.joined_on ?? today,
         notes: incoming.notes ?? "",
         request_id: "",
+        billing_day: incoming.expires_on ? Number(incoming.expires_on.slice(8, 10)) : 0,
       };
       if (data.activated_on && data.expires_on && data.expires_on < data.activated_on) {
         reject("expires_on is before activated_on");

@@ -50,9 +50,9 @@ async function seed(sheets: FakeSheetsClient, kv: KvStore, tz: string, ownerEmai
     executeWrite({ sheets, kv, tz, log: { warn: () => {}, error: console.error, info: () => {} } }, { operation, input, actor: SYSTEM_ACTOR, requestId: `demo-seed-${String(++n).padStart(4, "0")}` }).then((r) => r.result);
 
   const today = todayIn(tz);
-  const fiber = (await run(createPackage, { package_name: "Fiber 20 Mbps", speed: "20 Mbps", base_price: 1800, sell_price: 2500, duration_days: 30, parent_company: "Nayatel" })).package;
-  const wifi = (await run(createPackage, { package_name: "Wireless 8 Mbps", speed: "8 Mbps", base_price: 1000, sell_price: 1500, duration_days: 30, parent_company: "PTCL" })).package;
-  await run(createPackage, { package_name: "Fiber 50 Mbps", speed: "50 Mbps", base_price: 3200, sell_price: 4200, duration_days: 30, parent_company: "Nayatel" });
+  const fiber = (await run(createPackage, { package_name: "Fiber 20 Mbps", speed: "20 Mbps", base_price: 1800, sell_price: 2500, duration_days: 30, billing_cycle: "monthly", parent_company: "Nayatel" })).package;
+  const wifi = (await run(createPackage, { package_name: "Wireless 8 Mbps", speed: "8 Mbps", base_price: 1000, sell_price: 1500, duration_days: 30, billing_cycle: "monthly", parent_company: "PTCL" })).package;
+  await run(createPackage, { package_name: "Fiber 50 Mbps", speed: "50 Mbps", base_price: 3200, sell_price: 4200, duration_days: 30, billing_cycle: "monthly", parent_company: "Nayatel" });
 
   const people: [string, string, string, number | null][] = [
     ["Ali Khan", "03001234567", fiber.package_id, 20],

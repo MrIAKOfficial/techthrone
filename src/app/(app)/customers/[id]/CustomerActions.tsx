@@ -7,7 +7,7 @@ export function CustomerActions({ customer, today, remindUrl, perms }: { custome
   const [open, setOpen] = useState<"bill" | "pay" | "status" | null>(null);
   const live = customer.account_status !== "cancelled";
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
       {perms.bill && live && (
         <button className="btn-primary" onClick={() => setOpen("bill")}>
           Send bill

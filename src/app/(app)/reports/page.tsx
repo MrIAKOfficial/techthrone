@@ -40,7 +40,40 @@ export default async function ReportsPage() {
       </div>
 
       <h2 className="mb-3 text-sm font-semibold tracking-wide text-slate-500 uppercase">Last 12 months</h2>
-      <div className="card overflow-x-auto">
+      {/* Phones: one card per month, newest first; empty months collapse to one line. */}
+      <ul className="space-y-2 md:hidden">
+        {months.map((m) =>
+          m.collected || m.expenses || m.invoicesIssued ? (
+            <li key={m.month} className="card p-3">
+              <div className="mb-2 flex items-baseline justify-between gap-3">
+                <span className="font-semibold">{formatMonth(m.month)}</span>
+                <span className={`text-sm font-bold tabular-nums ${m.cashNet < 0 ? "text-red-600" : ""}`}>Net {formatMoney(m.cashNet)}</span>
+              </div>
+              <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-sm">
+                <Cell label="Collected" value={formatMoney(m.collected)} />
+                <Cell label="Booked profit" value={formatMoney(m.bookedProfit)} tone="text-emerald-700" />
+                <Cell label="Package cost" value={formatMoney(m.packageCost)} />
+                <Cell label="Expenses" value={formatMoney(m.expenses)} />
+                <Cell label="Collection" value={formatPercent(m.collectionRate)} />
+                <Cell label="Churn" value={formatPercent(m.churnRate)} />
+              </dl>
+            </li>
+          ) : (
+            <li key={m.month} className="flex justify-between rounded-lg px-3 py-1.5 text-sm text-slate-400">
+              <span>{formatMonth(m.month)}</span>
+              <span>No activity</span>
+            </li>
+          ),
+        )}
+        <li className="card flex justify-between gap-3 bg-slate-50 p-3 text-sm font-semibold">
+          <span>12 months</span>
+          <span className="text-right tabular-nums">
+            {formatMoney(year.collected)} collected · {formatMoney(year.net)} net
+          </span>
+        </li>
+      </ul>
+
+      <div className="card hidden overflow-x-auto md:block">
         <table className="table whitespace-nowrap">
           <thead>
             <tr>
@@ -100,5 +133,14 @@ export default async function ReportsPage() {
         </div>
       </dl>
     </>
+  );
+}
+
+function Cell({ label, value, tone }: { label: string; value: string; tone?: string }) {
+  return (
+    <div>
+      <dt className="text-xs text-slate-500">{label}</dt>
+      <dd className={`font-medium tabular-nums ${tone ?? ""}`}>{value}</dd>
+    </div>
   );
 }

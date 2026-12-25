@@ -5,65 +5,153 @@ import { useState } from "react";
 import { recordPaymentAction, sendBillAction, setCustomerStatusAction, type SendBillResult } from "@/app/actions";
 import { FormError, Modal } from "@/components/Modal";
 import { formToObject, useAction } from "@/components/hooks";
-import { nextPeriod } from "@/lib/domain/derive";
+import { chargesTotal, MAX_CHARGES, parseCharges, type Charge } from "@/lib/billing/charges";
+import { cycleLabel, nextPeriod } from "@/lib/domain/derive";
+import type { DialogCustomer } from "@/lib/domain/views";
 import { formatMoney } from "@/lib/format";
 import { PAYMENT_METHODS } from "@/lib/schema";
 import { formatDate } from "@/lib/time";
 
-export interface DialogCustomer {
-  customer_id: string;
-  name: string;
-  whatsapp: string;
-  account_status: string;
-  expires_on: string;
-  package_name: string;
-  sell_price: number;
-  duration_days: number;
-  open_invoice_no: string;
-  open_invoice_amount: number;
-  open_period_from?: string;
-  open_period_to?: string;
-}
+export type { DialogCustomer };
 
-/** Generates (or reuses) the bill, then offers a WhatsApp button. Opening WhatsApp is a separate tap so popup blockers never eat it. */
+type Line = { key: number; label: string; amount: string; sign: 1 | -1 };
+
+const QUICK_ADD: { label: string; sign: 1 | -1 }[] = [
+  { label: "Wire change", sign: 1 },
+  { label: "Router repair", sign: 1 },
+  { label: "Installation", sign: 1 },
+  { label: "Previous dues", sign: 1 },
+  { label: "Discount", sign: -1 },
+];
+
+let lineKey = 0;
+const toLines = (json: string): Line[] =>
+  parseCharges(json).map((c) => ({ key: ++lineKey, label: c.label, amount: String(Math.abs(c.amount)), sign: c.amount < 0 ? -1 : 1 }));
+const digits = (v: string) => v.replace(/\D/g, "").slice(0, 8);
+
+/**
+ * Review and edit the bill, then send. Extra charges (wire change, router
+ * repair…) and discounts are lines on the bill. Opening WhatsApp is a separate
+ * tap so popup blockers never eat it.
+ */
 export function SendBillDialog({ customer, today, onClose }: { customer: DialogCustomer; today: string; onClose: () => void }) {
   const router = useRouter();
   const { run, pending, error } = useAction(sendBillAction);
   const [result, setResult] = useState<SendBillResult | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const generate = (replace: boolean) => run({ customer_id: customer.customer_id, replace }, (r) => {
-    setResult(r);
-    router.refresh();
-  });
+  const open = !!customer.open_invoice_no;
+  const initialPkg = open ? customer.open_package_amount || customer.open_invoice_amount - chargesTotal(parseCharges(customer.open_extra_charges)) : customer.sell_price;
+  const [pkgAmount, setPkgAmount] = useState(String(initialPkg));
+  const [lines, setLines] = useState<Line[]>(() => (open ? toLines(customer.open_extra_charges) : []));
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  const period = open ? { from: customer.open_period_from, to: customer.open_period_to } : nextPeriod(customer.expires_on, today, customer, customer.billing_day);
+  const charges: Charge[] = lines.filter((l) => l.label.trim() || l.amount).map((l) => ({ label: l.label.trim(), amount: l.sign * Number(l.amount || 0) }));
+  const total = Number(pkgAmount || 0) + chargesTotal(charges);
+
+  const update = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  const add = (label: string, sign: 1 | -1) => setLines((ls) => [...ls, { key: ++lineKey, label, amount: "", sign }]);
+
+  const submit = (replace: boolean) => {
+    setLocalError(null);
+    if (charges.some((c) => !c.label)) return setLocalError("Give every extra charge a description.");
+    if (charges.some((c) => c.amount === 0)) return setLocalError("Enter an amount for every extra charge, or remove it.");
+    if (total <= 0) return setLocalError("The bill total must be more than zero.");
+    run(
+      {
+        customer_id: customer.customer_id,
+        replace,
+        charges,
+        // "Void & issue new" re-prices from the package unless the amount was changed here.
+        ...(!replace || Number(pkgAmount) !== initialPkg ? { package_amount: Number(pkgAmount || 0) } : {}),
+      },
+      (r) => {
+        setResult(r);
+        router.refresh();
+      },
+    );
+  };
 
   return (
-    <Modal open onClose={onClose} title={`Send bill — ${customer.name}`}>
-      <FormError error={error} />
+    <Modal open onClose={onClose} title={result ? `Bill ${result.invoiceNo}` : `Send bill — ${customer.name}`}>
+      <FormError error={localError ?? error} />
       {!result ? (
         <div className="space-y-4">
-          {customer.open_invoice_no ? (
-            <p className="text-sm text-slate-600">
-              Open bill <strong>{customer.open_invoice_no}</strong> for {formatMoney(customer.open_invoice_amount)}. Re-send it, or void it and issue a fresh one for the
-              current price and period.
-            </p>
-          ) : (
-            <p className="text-sm text-slate-600">
-              Creates a bill for <strong>{customer.package_name}</strong> ({formatMoney(customer.sell_price)}) covering{" "}
-              {(() => {
-                const p = nextPeriod(customer.expires_on, today, customer.duration_days);
-                return `${formatDate(p.from)} – ${formatDate(p.to)}`;
-              })()}
-              .
-            </p>
+          <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
+            {open ? (
+              <>
+                Open bill <strong>{customer.open_invoice_no}</strong> · {formatDate(period.from)} – {formatDate(period.to)}
+              </>
+            ) : (
+              <>
+                New bill · {formatDate(period.from)} – {formatDate(period.to)}
+                <span className="text-slate-400"> · {cycleLabel(customer)}</span>
+              </>
+            )}
+          </div>
+
+          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+            <div className="flex items-center gap-3 p-3">
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-semibold">{customer.package_name}</div>
+                <div className="text-xs text-slate-500">Package</div>
+              </div>
+              <MoneyInput value={pkgAmount} onChange={(v) => setPkgAmount(digits(v))} label="Package amount" />
+            </div>
+            {lines.map((l) => (
+              <div key={l.key} className="flex items-center gap-2 p-3">
+                <button
+                  type="button"
+                  onClick={() => update(l.key, { sign: l.sign === 1 ? -1 : 1 })}
+                  className={`h-10 w-9 shrink-0 rounded-lg text-lg font-bold ${l.sign === 1 ? "bg-slate-100 text-slate-700" : "bg-emerald-50 text-emerald-700"}`}
+                  aria-label={l.sign === 1 ? "Charge (tap to make it a discount)" : "Discount (tap to make it a charge)"}
+                >
+                  {l.sign === 1 ? "+" : "−"}
+                </button>
+                <input
+                  className="input min-w-0 flex-1"
+                  value={l.label}
+                  maxLength={60}
+                  placeholder="Description"
+                  aria-label="Charge description"
+                  onChange={(e) => update(l.key, { label: e.target.value })}
+                />
+                <MoneyInput value={l.amount} onChange={(v) => update(l.key, { amount: digits(v) })} label={`${l.label || "Charge"} amount`} />
+                <button type="button" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} className="h-10 w-8 shrink-0 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-red-600" aria-label="Remove">
+                  ✕
+                </button>
+              </div>
+            ))}
+            <div className="flex items-center justify-between gap-3 bg-slate-50 p-3">
+              <span className="text-sm font-semibold text-slate-600">Total</span>
+              <span className={`text-xl font-bold tabular-nums ${total > 0 ? "text-slate-900" : "text-red-600"}`}>{formatMoney(total)}</span>
+            </div>
+          </div>
+
+          {lines.length < MAX_CHARGES && (
+            <div>
+              <div className="mb-1.5 text-xs font-medium text-slate-500">Add a charge or discount</div>
+              <div className="flex flex-wrap gap-1.5">
+                {QUICK_ADD.map((q) => (
+                  <button key={q.label} type="button" className="btn-secondary btn-sm" onClick={() => add(q.label, q.sign)}>
+                    + {q.label}
+                  </button>
+                ))}
+                <button type="button" className="btn-secondary btn-sm" onClick={() => add("", 1)}>
+                  + Other
+                </button>
+              </div>
+            </div>
           )}
-          <div className="flex flex-wrap gap-2">
-            <button className="btn-primary" disabled={pending} onClick={() => generate(false)}>
-              {pending ? "Working…" : customer.open_invoice_no ? "Re-send open bill" : "Create bill"}
+
+          <div className="space-y-2 pt-1">
+            <button className="btn-primary w-full py-3 text-base" disabled={pending} onClick={() => submit(false)}>
+              {pending ? "Working…" : open ? "Save & send" : "Create bill"}
             </button>
-            {customer.open_invoice_no && (
-              <button className="btn-secondary" disabled={pending} onClick={() => generate(true)}>
-                Void &amp; issue new
+            {open && (
+              <button className="btn-secondary w-full" disabled={pending} onClick={() => submit(true)}>
+                Void this bill &amp; issue a new one
               </button>
             )}
           </div>
@@ -71,7 +159,7 @@ export function SendBillDialog({ customer, today, onClose }: { customer: DialogC
       ) : (
         <div className="space-y-4">
           <p className="text-sm text-slate-600">
-            Bill <strong>{result.invoiceNo}</strong> {result.reused ? "(existing)" : "created"} — {formatMoney(result.amount)}. Tap below, then press send in WhatsApp.
+            {result.reused ? "Bill updated" : "Bill created"} — <strong>{formatMoney(result.amount)}</strong>. Tap below, then press send in WhatsApp.
           </p>
           <a href={result.waUrl} target="_blank" rel="noopener noreferrer" className="btn-whatsapp w-full py-3 text-base">
             Open WhatsApp
@@ -96,13 +184,22 @@ export function SendBillDialog({ customer, today, onClose }: { customer: DialogC
   );
 }
 
+function MoneyInput({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
+  return (
+    <div className="relative w-28 shrink-0">
+      <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs text-slate-400">Rs</span>
+      <input className="input pl-8 text-right tabular-nums" inputMode="numeric" pattern="[0-9]*" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} placeholder="0" />
+    </div>
+  );
+}
+
 export function PaymentDialog({ customer, today, onClose }: { customer: DialogCustomer; today: string; onClose: () => void }) {
   const router = useRouter();
   const { run, pending, error } = useAction(recordPaymentAction);
   const [done, setDone] = useState<string | null>(null);
   const period = customer.open_invoice_no
-    ? { from: customer.open_period_from ?? "", to: customer.open_period_to ?? "" }
-    : nextPeriod(customer.expires_on, today, customer.duration_days);
+    ? { from: customer.open_period_from, to: customer.open_period_to }
+    : nextPeriod(customer.expires_on, today, customer, customer.billing_day);
   const amount = customer.open_invoice_no ? customer.open_invoice_amount : customer.sell_price;
 
   return (

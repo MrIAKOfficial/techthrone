@@ -1,5 +1,5 @@
 import { can, type Permission } from "@/lib/auth/permissions";
-import { Nav, type NavItem } from "@/components/Nav";
+import { MobileNav, Nav, type NavItem } from "@/components/Nav";
 import { requireActor } from "@/lib/server/actor";
 import { getSnapshot } from "@/lib/server/read";
 import { settingsOf } from "@/lib/snapshot";
@@ -24,15 +24,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const items = ITEMS.filter((i) => can(actor.role, i.perm));
   return (
     <div className="min-h-dvh">
-      <header className="bg-slate-900 text-white">
-        <div className="mx-auto max-w-6xl px-4 pt-3 pb-2">
-          <div className="mb-2 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 font-bold">
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand-600">⌁</span>
-              {settings.brand_name}
+      <header className="sticky top-0 z-30 bg-slate-900 text-white md:static">
+        <div className="mx-auto max-w-6xl px-4 py-2.5 md:pt-3 md:pb-2">
+          <div className="flex items-center justify-between gap-3 md:mb-2">
+            <div className="flex min-w-0 items-center gap-2 font-bold">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-brand-600">⌁</span>
+              <span className="truncate">{settings.brand_name}</span>
             </div>
-            <div className="flex items-center gap-3 text-sm">
-              <span className="hidden text-slate-300 sm:inline">
+            <div className="hidden items-center gap-3 text-sm md:flex">
+              <span className="text-slate-300">
                 {actor.name} · <span className="capitalize">{actor.role}</span>
               </span>
               <form action="/api/auth/signout" method="post">
@@ -43,7 +43,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <Nav items={items} />
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-4 py-5 sm:py-7">{children}</main>
+      <main className="mx-auto max-w-6xl px-4 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pt-7 md:pb-10">{children}</main>
+      <MobileNav items={items} user={{ name: actor.name, role: actor.role }} />
     </div>
   );
 }
