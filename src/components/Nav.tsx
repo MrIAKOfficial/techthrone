@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { LogoMark } from "./Logo";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -17,9 +18,7 @@ export function Sidebar({ items, brand, tagline, user }: { items: NavItem[]; bra
   return (
     <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col bg-slate-950 text-slate-300 lg:flex" aria-label="Sidebar">
       <div className="flex items-center gap-3 px-5 pt-6 pb-5">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-lg shadow-brand-900/40">
-          <Icon name="wifi" active />
-        </span>
+        <LogoMark size={38} className="drop-shadow-[0_4px_12px_rgba(37,99,235,0.35)]" />
         <div className="min-w-0">
           <div className="truncate text-[15px] font-bold text-white">{brand}</div>
           <div className="truncate text-[11px] text-slate-400">{tagline || "Billing & customers"}</div>

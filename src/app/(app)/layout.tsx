@@ -1,5 +1,6 @@
 import { can, type Permission } from "@/lib/auth/permissions";
-import { Icon, MobileNav, Sidebar, type NavItem } from "@/components/Nav";
+import { LogoMark } from "@/components/Logo";
+import { MobileNav, Sidebar, type NavItem } from "@/components/Nav";
 import { requireActor } from "@/lib/server/actor";
 import { getSnapshot } from "@/lib/server/read";
 import { settingsOf } from "@/lib/snapshot";
@@ -27,9 +28,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <Sidebar items={items} brand={settings.brand_name} tagline={String(settings.brand_tagline ?? "")} user={{ name: actor.name, role: actor.role }} />
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur lg:hidden">
         <div className="mx-auto flex max-w-6xl items-center gap-2.5 px-4 py-3">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-brand-500 to-brand-700 text-white">
-            <Icon name="wifi" active small />
-          </span>
+          <LogoMark size={34} />
           <div className="min-w-0">
             <div className="truncate text-[15px] leading-tight font-bold">{settings.brand_name}</div>
             <div className="truncate text-[11px] leading-tight text-slate-500">

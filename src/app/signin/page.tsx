@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { LogoMark } from "@/components/Logo";
 
 export const metadata: Metadata = { title: "Sign in" };
 
@@ -18,7 +19,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
   return (
     <main className="flex min-h-dvh items-center justify-center px-4">
       <div className="card w-full max-w-sm p-7 text-center">
-        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-brand-600 text-2xl text-white">⌁</div>
+        <LogoMark size={52} className="mx-auto mb-4 drop-shadow-[0_6px_16px_rgba(37,99,235,0.35)]" />
         <h1 className="text-xl font-bold">TechThrone Billing</h1>
         <p className="mt-1 text-sm text-slate-500">Staff sign-in</p>
         {error && (
