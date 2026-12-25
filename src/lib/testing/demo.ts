@@ -1,5 +1,5 @@
 import { SYSTEM_ACTOR } from "@/lib/auth/permissions";
-import { recordExpense } from "@/lib/domain/admin";
+import { recordExpense, updateSettings } from "@/lib/domain/admin";
 import { generateInvoice, recordPayment } from "@/lib/domain/billing";
 import { createCustomer } from "@/lib/domain/customers";
 import { createPackage } from "@/lib/domain/packages";
@@ -50,6 +50,12 @@ async function seed(sheets: FakeSheetsClient, kv: KvStore, tz: string, ownerEmai
     executeWrite({ sheets, kv, tz, log: { warn: () => {}, error: console.error, info: () => {} } }, { operation, input, actor: SYSTEM_ACTOR, requestId: `demo-seed-${String(++n).padStart(4, "0")}` }).then((r) => r.result);
 
   const today = todayIn(tz);
+  await run(updateSettings, {
+    values: {
+      payment_accounts: "Easypaisa | Demo Owner | 03001234567\nJazzCash | Demo Owner | 03011234567\nMeezan Bank | Demo Owner | 00300110100000",
+      support_whatsapp: "923001234567",
+    },
+  });
   const fiber = (await run(createPackage, { package_name: "Fiber 20 Mbps", speed: "20 Mbps", base_price: 1800, sell_price: 2500, duration_days: 30, billing_cycle: "monthly", parent_company: "Nayatel" })).package;
   const wifi = (await run(createPackage, { package_name: "Wireless 8 Mbps", speed: "8 Mbps", base_price: 1000, sell_price: 1500, duration_days: 30, billing_cycle: "monthly", parent_company: "PTCL" })).package;
   await run(createPackage, { package_name: "Fiber 50 Mbps", speed: "50 Mbps", base_price: 3200, sell_price: 4200, duration_days: 30, billing_cycle: "monthly", parent_company: "Nayatel" });

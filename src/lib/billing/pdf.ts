@@ -13,13 +13,18 @@ interface TextOpts {
   align?: "left" | "right" | "center";
 }
 
-// Approximate Helvetica advance widths (per 1000 em) for alignment.
-const NARROW = new Set("iljtfI.,:;'!|()[] ".split(""));
-const WIDE = new Set("mwMW@%".split(""));
+// Helvetica / Helvetica-Bold advance widths (Adobe AFM, per 1000 em) for
+// printable ASCII 32..126, so right- and centre-aligned text lines up exactly.
+const REGULAR = "278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584".split(",").map(Number);
+const BOLD = "278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584".split(",").map(Number);
 function textWidth(s: string, size: number, bold: boolean): number {
+  const table = bold ? BOLD : REGULAR;
   let w = 0;
-  for (const ch of s) w += NARROW.has(ch) ? 280 : WIDE.has(ch) ? 830 : /[A-Z0-9]/.test(ch) ? 640 : 540;
-  return (w * size * (bold ? 1.06 : 1)) / 1000;
+  for (const ch of s) {
+    const code = ch.charCodeAt(0);
+    w += code >= 32 && code <= 126 ? table[code - 32]! : 556;
+  }
+  return (w * size) / 1000;
 }
 
 /** WinAnsi-safe: replace typographic characters, drop the rest. */
@@ -60,6 +65,45 @@ export class PdfPage {
 
   line(x1: number, y1: number, x2: number, y2: number, color: RGB = [209, 213, 219], width = 0.75) {
     this.ops.push(`${rgb(color)} RG ${f(width)} w ${f(x1)} ${f(this.height - y1)} m ${f(x2)} ${f(this.height - y2)} l S`);
+    return this;
+  }
+
+  /** Filled rectangle with rounded corners (Bezier arcs). Optional 1px outline. */
+  roundRect(x: number, y: number, w: number, h: number, r: number, fill: RGB, stroke?: RGB) {
+    const k = 0.5523 * r;
+    const X = (v: number) => f(v);
+    const Y = (v: number) => f(this.height - v);
+    const path = [
+      `${X(x + r)} ${Y(y)} m`,
+      `${X(x + w - r)} ${Y(y)} l`,
+      `${X(x + w - r + k)} ${Y(y)} ${X(x + w)} ${Y(y + r - k)} ${X(x + w)} ${Y(y + r)} c`,
+      `${X(x + w)} ${Y(y + h - r)} l`,
+      `${X(x + w)} ${Y(y + h - r + k)} ${X(x + w - r + k)} ${Y(y + h)} ${X(x + w - r)} ${Y(y + h)} c`,
+      `${X(x + r)} ${Y(y + h)} l`,
+      `${X(x + r - k)} ${Y(y + h)} ${X(x)} ${Y(y + h - r + k)} ${X(x)} ${Y(y + h - r)} c`,
+      `${X(x)} ${Y(y + r)} l`,
+      `${X(x)} ${Y(y + r - k)} ${X(x + r - k)} ${Y(y)} ${X(x + r)} ${Y(y)} c h`,
+    ].join(" ");
+    this.ops.push(stroke ? `${rgb(fill)} rg ${rgb(stroke)} RG 0.75 w ${path} B` : `${rgb(fill)} rg ${path} f`);
+    return this;
+  }
+
+  circle(cx: number, cy: number, r: number, fill: RGB) {
+    const k = 0.5523 * r;
+    const X = (v: number) => f(v);
+    const Y = (v: number) => f(this.height - v);
+    this.ops.push(
+      `${rgb(fill)} rg ${X(cx + r)} ${Y(cy)} m ${X(cx + r)} ${Y(cy + k)} ${X(cx + k)} ${Y(cy + r)} ${X(cx)} ${Y(cy + r)} c ${X(cx - k)} ${Y(cy + r)} ${X(cx - r)} ${Y(cy + k)} ${X(cx - r)} ${Y(cy)} c ${X(cx - r)} ${Y(cy - k)} ${X(cx - k)} ${Y(cy - r)} ${X(cx)} ${Y(cy - r)} c ${X(cx + k)} ${Y(cy - r)} ${X(cx + r)} ${Y(cy - k)} ${X(cx + r)} ${Y(cy)} c f`,
+    );
+    return this;
+  }
+
+  /** Stroked polyline with round caps and joins. */
+  polyline(points: [number, number][], color: RGB, width: number, close = false) {
+    const [first, ...rest] = points;
+    if (!first) return this;
+    const segs = [`${f(first[0])} ${f(this.height - first[1])} m`, ...rest.map(([x, y]) => `${f(x)} ${f(this.height - y)} l`)].join(" ");
+    this.ops.push(`${rgb(color)} RG ${f(width)} w 1 J 1 j ${segs} ${close ? "h " : ""}S`);
     return this;
   }
 
