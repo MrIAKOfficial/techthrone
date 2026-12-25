@@ -3,6 +3,7 @@ import { findBill, renderBillPdf } from "@/lib/billing/bill";
 import { businessTz, getKv } from "@/lib/server/deps";
 import { rateLimit } from "@/lib/server/ratelimit";
 import { getSnapshot } from "@/lib/server/read";
+import { appOrigin } from "@/lib/server/origin";
 import { hashIp } from "@/lib/server/request";
 
 export const dynamic = "force-dynamic";
@@ -25,7 +26,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ invoiceNo: 
     const { invoiceNo } = await ctx.params;
     const bill = findBill(await getSnapshot(), decodeURIComponent(invoiceNo), req.nextUrl.searchParams.get("k"), businessTz());
     if (!bill) return page(404, "Bill not found", "This link is incomplete or no longer valid. Please use the latest link sent to you on WhatsApp.");
-    const pdf = renderBillPdf(bill);
+    const pdf = renderBillPdf(bill, `${await appOrigin()}/account`);
     return new Response(pdf as BodyInit, {
       headers: {
         ...SECURITY_HEADERS,

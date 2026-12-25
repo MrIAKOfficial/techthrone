@@ -33,11 +33,11 @@ describe("redirects and public paths", () => {
     expect(safeNext(null)).toBe("/");
   });
 
-  it("exposes only sign-in, auth, bills and the self-guarded cron", () => {
-    for (const p of ["/signin", "/api/auth/callback", "/api/auth/google", "/bill/INV-00001", "/bill/INV-00001/pdf", "/api/cron/nightly"]) {
+  it("exposes only sign-in, auth, bills, the customer account pages and the self-guarded cron", () => {
+    for (const p of ["/signin", "/api/auth/callback", "/api/auth/google", "/bill/INV-00001", "/bill/INV-00001/pdf", "/api/cron/nightly", "/account", "/account/C-0001"]) {
       expect(isPublicPath(p)).toBe(true);
     }
-    for (const p of ["/", "/customers", "/api/export", "/staff", "/billing", "/settings"]) {
+    for (const p of ["/", "/customers", "/api/export", "/staff", "/billing", "/settings", "/accounts", "/invoices"]) {
       expect(isPublicPath(p)).toBe(false);
     }
   });

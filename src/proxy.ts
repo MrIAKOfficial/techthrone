@@ -8,7 +8,8 @@ import { SESSION_COOKIE, verifySession } from "@/lib/auth/session";
  * inside every write.
  */
 
-const PUBLIC_PREFIXES = ["/signin", "/api/auth/", "/bill/"];
+// /account is the customers' own bills page (signed link, or ID + WhatsApp number).
+const PUBLIC_PREFIXES = ["/signin", "/api/auth/", "/bill/", "/account/"];
 // Vercel Cron cannot sign in; the route checks CRON_SECRET itself.
 const SELF_GUARDED_PREFIXES = ["/api/cron/"];
 

@@ -95,7 +95,8 @@ const STATUS_STYLE: Record<string, { fill: RGB; ink: RGB }> = {
   VOID: { fill: [241, 245, 249], ink: [71, 85, 105] },
 };
 
-export function renderBillPdf(v: BillView): Uint8Array {
+/** accountUrl: where the customer can look up all their bills and payments (printed in the footer). */
+export function renderBillPdf(v: BillView, accountUrl = ""): Uint8Array {
   const { invoice: inv, customer: c, settings: s } = v;
   const cur = inv.currency || s.currency;
   const p = new PdfPage();
@@ -401,8 +402,10 @@ export function renderBillPdf(v: BillView): Uint8Array {
   p.text(
     L,
     806,
-    "This bill shows its live status when opened from the link you received.",
-    { size: 7.5, color: FAINT },
+    accountUrl
+      ? `Check all your bills and payment status at ${accountUrl.replace(/^https?:\/\//, "")} with your customer ID ${inv.customer_id}.`
+      : "This bill shows its live status when opened from the link you received.",
+    { size: 7.5, color: accountUrl ? MUTED : FAINT },
   );
   return p.toBytes(`${s.brand_name} ${inv.invoice_no}`);
 }

@@ -8,18 +8,20 @@ import { createCustomer, deleteCustomer, restoreCustomer, setCustomerStatus, upd
 import { MAX_IMPORT_BYTES, commitImport, planImport, rollbackImport, type ImportPlan } from "@/lib/domain/imports";
 import { createPackage, updatePackage } from "@/lib/domain/packages";
 import { billMessage, billUrl, waLink } from "@/lib/billing/links";
+import { portalUrl } from "@/lib/billing/portal";
+import { formatMoney } from "@/lib/format";
 import type { Operation } from "@/lib/pipeline/execute";
 import { OpError } from "@/lib/pipeline/errors";
 import { getActor } from "@/lib/server/actor";
 import { appOrigin } from "@/lib/server/origin";
 import { businessTz, getKv } from "@/lib/server/deps";
-import { pushEnv } from "@/lib/env";
+import { pushEnv, sessionEnv } from "@/lib/env";
 import { addSubscription, removeSubscription, sendAll, subscriptionSchema } from "@/lib/notify/push";
 import { buildReminder } from "@/lib/notify/reminders";
 import { getSnapshot } from "@/lib/server/read";
 import { runOperation, type ActionResult } from "@/lib/server/run";
 import { current, settingsOf } from "@/lib/snapshot";
-import { todayIn } from "@/lib/time";
+import { formatDate, todayIn } from "@/lib/time";
 
 /**
  * Server actions. Each is a thin shell: the operation itself checks
@@ -57,7 +59,11 @@ export interface SendBillResult {
   reused: boolean;
   amount: number;
   billUrl: string;
+  /** The bill as a PDF, for sharing the file itself. */
+  pdfUrl: string;
   waUrl: string;
+  /** Text to go with a shared PDF. */
+  shareText: string;
 }
 
 /** Generate (or reuse) the bill and return a wa.me link with the bill URL in the message. */
@@ -76,11 +82,21 @@ export async function sendBillAction(
   if (!res.ok) return res;
   const { invoice, customer, reused } = res.result;
   const settings = settingsOf(await getSnapshot());
-  const url = billUrl(await appOrigin(), invoice);
+  const origin = await appOrigin();
+  const url = billUrl(origin, invoice);
+  const account = portalUrl(origin, customer.customer_id, sessionEnv().SESSION_SECRET);
   return {
     ok: true,
     replayed: res.replayed,
-    result: { invoiceNo: invoice.invoice_no, reused, amount: invoice.amount, billUrl: url, waUrl: waLink(customer.whatsapp, billMessage(settings, customer, invoice, url)) },
+    result: {
+      invoiceNo: invoice.invoice_no,
+      reused,
+      amount: invoice.amount,
+      billUrl: url,
+      pdfUrl: url.replace(/\/bill\/([^?]+)\?/, "/bill/$1/pdf?"),
+      waUrl: waLink(customer.whatsapp, billMessage(settings, customer, invoice, url, account)),
+      shareText: `${settings.brand_name} bill ${invoice.invoice_no}: ${formatMoney(invoice.amount, invoice.currency || settings.currency)}, due ${formatDate(invoice.due_on)}.\nView online: ${url}`,
+    },
   };
 }
 

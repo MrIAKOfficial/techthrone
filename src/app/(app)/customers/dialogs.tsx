@@ -347,6 +347,7 @@ export function SendBillDialog({
           >
             Open WhatsApp
           </a>
+          <SharePdfButton result={result} />
           <div className="flex gap-2">
             <a
               href={result.billUrl}
@@ -369,6 +370,68 @@ export function SendBillDialog({
         </div>
       )}
     </Modal>
+  );
+}
+
+/**
+ * Sends the PDF file itself: the phone's share menu hands it to WhatsApp (or
+ * any app). WhatsApp links cannot carry files, so where sharing files is not
+ * supported the PDF downloads instead, to attach by hand.
+ */
+function SharePdfButton({ result }: { result: SendBillResult }) {
+  const [state, setState] = useState<"idle" | "working" | "done" | "error">(
+    "idle",
+  );
+  const name = `${result.invoiceNo}.pdf`;
+  const share = async () => {
+    setState("working");
+    try {
+      const res = await fetch(result.pdfUrl);
+      if (!res.ok) throw new Error(`PDF ${res.status}`);
+      const file = new File([await res.blob()], name, {
+        type: "application/pdf",
+      });
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], text: result.shareText });
+      } else {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(file);
+        a.download = name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+      }
+      setState("done");
+    } catch (err) {
+      // Closing the share sheet is not an error.
+      setState(
+        err instanceof DOMException && err.name === "AbortError"
+          ? "idle"
+          : "error",
+      );
+    }
+  };
+  return (
+    <div>
+      <button
+        type="button"
+        className="btn-secondary w-full py-3 text-base"
+        onClick={share}
+        disabled={state === "working"}
+      >
+        {state === "working"
+          ? "Preparing PDF…"
+          : state === "done"
+            ? "PDF shared ✓ — share again"
+            : "Share PDF (send the file)"}
+      </button>
+      <p
+        className={`mt-1 text-center text-xs ${state === "error" ? "text-red-600" : "text-slate-500"}`}
+      >
+        {state === "error"
+          ? "Could not prepare the PDF. Try again, or use Preview bill → Download PDF."
+          : "On a phone, choose WhatsApp and the customer. On a computer the PDF downloads to attach."}
+      </p>
+    </div>
   );
 }
 

@@ -27,7 +27,7 @@ function payLines(s: SettingsMap): string[] {
   return s.payment_methods ? [``, `Pay via: ${s.payment_methods}`] : [];
 }
 
-export function billMessage(s: SettingsMap, c: Pick<Customer, "name">, inv: Invoice, url: string): string {
+export function billMessage(s: SettingsMap, c: Pick<Customer, "name">, inv: Invoice, url: string, accountUrl = ""): string {
   const cur = inv.currency || s.currency;
   const lines = billLines(inv);
   const breakdown =
@@ -47,6 +47,7 @@ export function billMessage(s: SettingsMap, c: Pick<Customer, "name">, inv: Invo
     url,
     ...payLines(s),
     ...(parseAccounts(s.payment_accounts).length ? [`Please send the payment screenshot here with bill no. ${inv.invoice_no}.`] : []),
+    ...(accountUrl ? [``, `All your bills and payments:`, accountUrl] : []),
     ...(s.support_whatsapp ? [``, `Questions: wa.me/${s.support_whatsapp}`] : []),
   ].join("\n");
 }

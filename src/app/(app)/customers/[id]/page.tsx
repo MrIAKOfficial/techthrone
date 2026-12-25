@@ -8,6 +8,8 @@ import {
 import { can } from "@/lib/auth/permissions";
 import { billLines } from "@/lib/billing/charges";
 import { billUrl } from "@/lib/billing/links";
+import { portalUrl } from "@/lib/billing/portal";
+import { sessionEnv } from "@/lib/env";
 import { isDue } from "@/lib/domain/derive";
 import { customerRows, dialogCustomer } from "@/lib/domain/views";
 import { displayWhatsapp, formatMoney } from "@/lib/format";
@@ -143,6 +145,19 @@ export default async function CustomerPage({
                 {displayWhatsapp(row.whatsapp)}
               </a>
               {row.area && <span>{row.area}</span>}
+              <a
+                href={portalUrl(
+                  origin,
+                  row.customer_id,
+                  sessionEnv().SESSION_SECRET,
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-brand-600 hover:underline"
+                title="The customer's own page: their bills, dues and payments. Safe to send them."
+              >
+                Customer&apos;s account page ↗
+              </a>
             </div>
           </div>
         </div>

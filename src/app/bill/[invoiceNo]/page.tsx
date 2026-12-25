@@ -6,6 +6,9 @@ import { findBill, statusLabel } from "@/lib/billing/bill";
 import { isOldDues } from "@/lib/domain/derive";
 import { billLines } from "@/lib/billing/charges";
 import { waLink } from "@/lib/billing/links";
+import { portalUrl } from "@/lib/billing/portal";
+import { sessionEnv } from "@/lib/env";
+import { appOrigin } from "@/lib/server/origin";
 import { displayWhatsapp, formatMoney } from "@/lib/format";
 import { businessTz, getKv } from "@/lib/server/deps";
 import { rateLimit } from "@/lib/server/ratelimit";
@@ -53,6 +56,11 @@ export default async function BillPage({
   const status = statusLabel(bill);
   const pdfHref = `/bill/${encodeURIComponent(inv.invoice_no)}/pdf?k=${encodeURIComponent(k!)}`;
 
+  const accountHref = portalUrl(
+    await appOrigin(),
+    inv.customer_id,
+    sessionEnv().SESSION_SECRET,
+  );
   const lines = billLines(inv);
   const accounts = parseAccounts(s.payment_accounts);
   const cur = inv.currency || s.currency;
@@ -398,6 +406,20 @@ export default async function BillPage({
             Download PDF
           </a>
           <PrintButton />
+        </div>
+
+        <div className="mx-5 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-100 bg-brand-50/60 px-4 py-3 sm:mx-8 print:hidden">
+          <div className="min-w-0 text-sm">
+            <div className="font-semibold text-slate-900">
+              Paid already? Check your account
+            </div>
+            <div className="text-xs text-slate-600">
+              All your bills, what you owe and every payment we received.
+            </div>
+          </div>
+          <a href={accountHref} className="btn-primary btn-sm shrink-0">
+            My bills &amp; payments
+          </a>
         </div>
 
         {/* Footer */}
