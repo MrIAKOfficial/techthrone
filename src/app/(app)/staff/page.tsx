@@ -1,50 +1,188 @@
+import { ROLE_PERMISSIONS, type Permission } from "@/lib/auth/permissions";
+import { ROLES, type Role } from "@/lib/schema";
 import { requireActor } from "@/lib/server/actor";
 import { getSnapshot } from "@/lib/server/read";
 import { formatDate } from "@/lib/time";
-import { Badge, PageHeader } from "@/components/ui";
+import { Badge, Card, PageHeader, Stat } from "@/components/ui";
+import { ROLE_INFO } from "./roles";
 import { StaffEditor } from "./StaffEditor";
 
 export const metadata = { title: "Staff" };
 
-const ROLE_HELP = {
-  owner: "Everything, including staff and settings",
-  manager: "Customers, packages, bills, payments, reversals, expenses, import, reports",
-  collector: "Record payments, send bills, view customers",
-  viewer: "Read only",
+const ABILITIES: [string, Permission][] = [
+  ["See customers and packages", "customers.read"],
+  ["Send bills", "invoices.generate"],
+  ["Record payments", "payments.record"],
+  ["Add and edit customers", "customers.write"],
+  ["Activate now, pay later", "credit.grant"],
+  ["Reverse payments, void bills", "payments.reverse"],
+  ["Edit packages", "packages.write"],
+  ["See payments and expenses", "payments.read"],
+  ["Add expenses", "expenses.write"],
+  ["See profit and reports", "reports.read"],
+  ["Import customers", "import"],
+  ["Manage staff", "staff.manage"],
+  ["Change settings", "settings.manage"],
+];
+
+const ROLE_TONE: Record<Role, "blue" | "green" | "amber" | "slate"> = {
+  owner: "blue",
+  manager: "green",
+  collector: "amber",
+  viewer: "slate",
 };
 
 export default async function StaffPage() {
-  await requireActor("staff.manage");
+  const actor = await requireActor("staff.manage");
   const snapshot = await getSnapshot();
+  const staff = snapshot.staff
+    .map((s) => s.data)
+    .sort((a, b) =>
+      a.status === b.status
+        ? ROLES.indexOf(a.role) - ROLES.indexOf(b.role)
+        : a.status === "active"
+          ? -1
+          : 1,
+    );
+  const active = staff.filter((s) => s.status === "active");
+  const count = (r: Role) => active.filter((s) => s.role === r).length;
+
   return (
     <>
-      <PageHeader title="Staff" subtitle="Only active Google accounts listed here can sign in" actions={<StaffEditor label="+ Add staff" className="btn-primary" />} />
-      <ul className="card divide-y divide-slate-100">
-        {snapshot.staff.map(({ data: s }) => (
-          <li key={s.staff_id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-            <div className="min-w-0">
-              <div className="font-medium">
-                {s.name || s.email} <Badge tone={s.status === "active" ? "green" : "gray"}>{s.status}</Badge>
-              </div>
-              <div className="truncate text-xs text-slate-500">
-                {s.staff_id} · {s.email} · added {formatDate(s.added_on)}
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <Badge tone="blue">{s.role}</Badge>
-              <StaffEditor staff={s} label="Edit" className="btn-secondary btn-sm" />
-            </div>
-          </li>
-        ))}
-      </ul>
-      <dl className="mt-5 grid gap-2 text-sm sm:grid-cols-2">
-        {Object.entries(ROLE_HELP).map(([r, h]) => (
-          <div key={r} className="card p-3">
-            <dt className="font-semibold capitalize">{r}</dt>
-            <dd className="text-slate-600">{h}</dd>
-          </div>
-        ))}
-      </dl>
+      <PageHeader
+        title="Staff"
+        subtitle="Only active Google accounts listed here can sign in"
+        actions={<StaffEditor label="+ Add staff" className="btn-primary" />}
+      />
+
+      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat
+          label="Can sign in"
+          value={active.length}
+          hint={
+            staff.length > active.length
+              ? `${staff.length - active.length} disabled`
+              : "All accounts active"
+          }
+        />
+        <Stat
+          label="Owners & managers"
+          value={count("owner") + count("manager")}
+          hint="Full day-to-day access"
+        />
+        <Stat
+          label="Collectors"
+          value={count("collector")}
+          hint="Bills and payments only"
+        />
+        <Stat label="Viewers" value={count("viewer")} hint="Read only" />
+      </div>
+
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+        <section className="min-w-0">
+          <h2 className="section-title">People</h2>
+          <ul className="card divide-y divide-slate-100">
+            {staff.map((s) => {
+              const me = s.email.toLowerCase() === actor.email.toLowerCase();
+              const off = s.status !== "active";
+              return (
+                <li
+                  key={s.staff_id}
+                  className={`flex items-center gap-3 px-4 py-3.5 ${off ? "bg-slate-50/70" : ""}`}
+                >
+                  <div
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-bold ${off ? "bg-slate-200 text-slate-500" : "bg-brand-50 text-brand-700"}`}
+                    aria-hidden="true"
+                  >
+                    {(s.name || s.email).trim().charAt(0).toUpperCase()}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`font-semibold ${off ? "text-slate-500" : "text-slate-900"}`}
+                      >
+                        {s.name || s.email}
+                      </span>
+                      {me && (
+                        <span className="rounded-md bg-slate-900 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                          YOU
+                        </span>
+                      )}
+                      <Badge tone={ROLE_TONE[s.role]}>
+                        {ROLE_INFO[s.role].label}
+                      </Badge>
+                      {off && <Badge tone="gray">disabled</Badge>}
+                    </div>
+                    <div className="truncate text-xs text-slate-500">
+                      {s.email}
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      {s.staff_id} · added {formatDate(s.added_on)}
+                      {s.notes ? ` · ${s.notes}` : ""}
+                    </div>
+                  </div>
+                  <StaffEditor
+                    staff={s}
+                    label="Edit"
+                    className="btn-secondary btn-sm shrink-0"
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+
+        <section className="min-w-0">
+          <h2 className="section-title">What each role can do</h2>
+          <Card flush className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500">
+                  <th className="px-3 py-2 text-left font-semibold">Can…</th>
+                  {ROLES.map((r) => (
+                    <th
+                      key={r}
+                      className="px-1.5 py-2 text-center font-semibold"
+                    >
+                      {ROLE_INFO[r].label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {ABILITIES.map(([label, perm]) => (
+                  <tr
+                    key={perm}
+                    className="border-b border-slate-100 last:border-0"
+                  >
+                    <td className="px-3 py-2 text-slate-700">{label}</td>
+                    {ROLES.map((r) => {
+                      const yes = ROLE_PERMISSIONS[r].has(perm);
+                      return (
+                        <td key={r} className="px-1.5 py-2 text-center">
+                          {yes ? (
+                            <span className="text-emerald-600" aria-label="yes">
+                              ✓
+                            </span>
+                          ) : (
+                            <span className="text-slate-300" aria-label="no">
+                              –
+                            </span>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+          <p className="mt-2 text-xs text-slate-500">
+            Disabled staff cannot sign in and stop getting reminders. Their past
+            entries stay in the records.
+          </p>
+        </section>
+      </div>
     </>
   );
 }

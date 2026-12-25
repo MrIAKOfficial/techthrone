@@ -16,7 +16,10 @@ export function ReasonButton<R>({
   confirmLabel,
   className = "btn-secondary btn-sm",
 }: {
-  action: (rid: string, input: Record<string, unknown>) => Promise<ActionResult<R>>;
+  action: (
+    rid: string,
+    input: Record<string, unknown>,
+  ) => Promise<ActionResult<R>>;
   payload: Record<string, unknown>;
   label: string;
   title: string;
@@ -37,7 +40,9 @@ export function ReasonButton<R>({
           className="space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
-            const reason = String(new FormData(e.currentTarget).get("reason") ?? "");
+            const reason = String(
+              new FormData(e.currentTarget).get("reason") ?? "",
+            );
             run({ ...payload, reason }, () => {
               setOpen(false);
               router.refresh();
@@ -45,12 +50,22 @@ export function ReasonButton<R>({
           }}
         >
           <FormError error={error} />
-          {description && <p className="text-sm text-slate-600">{description}</p>}
+          {description && (
+            <p className="text-sm text-slate-600">{description}</p>
+          )}
           <div>
             <label className="label" htmlFor="reason">
               Reason
             </label>
-            <input id="reason" name="reason" className="input" required minLength={3} maxLength={500} autoFocus />
+            <input
+              id="reason"
+              name="reason"
+              className="input"
+              required
+              minLength={3}
+              maxLength={500}
+              autoFocus
+            />
           </div>
           <button className="btn-danger w-full" disabled={pending}>
             {pending ? "Saving…" : (confirmLabel ?? label)}

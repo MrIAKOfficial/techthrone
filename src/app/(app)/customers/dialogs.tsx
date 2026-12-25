@@ -2,10 +2,21 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { activateOnCreditAction, recordPaymentAction, sendBillAction, setCustomerStatusAction, type SendBillResult } from "@/app/actions";
+import {
+  activateOnCreditAction,
+  recordPaymentAction,
+  sendBillAction,
+  setCustomerStatusAction,
+  type SendBillResult,
+} from "@/app/actions";
 import { FormError, Modal } from "@/components/Modal";
 import { formToObject, useAction } from "@/components/hooks";
-import { chargesTotal, MAX_CHARGES, parseCharges, type Charge } from "@/lib/billing/charges";
+import {
+  chargesTotal,
+  MAX_CHARGES,
+  parseCharges,
+  type Charge,
+} from "@/lib/billing/charges";
 import { cycleLabel, nextPeriod } from "@/lib/domain/derive";
 import type { DialogCustomer } from "@/lib/domain/views";
 import { formatMoney } from "@/lib/format";
@@ -26,7 +37,12 @@ const QUICK_ADD: { label: string; sign: 1 | -1 }[] = [
 
 let lineKey = 0;
 const toLines = (json: string): Line[] =>
-  parseCharges(json).map((c) => ({ key: ++lineKey, label: c.label, amount: String(Math.abs(c.amount)), sign: c.amount < 0 ? -1 : 1 }));
+  parseCharges(json).map((c) => ({
+    key: ++lineKey,
+    label: c.label,
+    amount: String(Math.abs(c.amount)),
+    sign: c.amount < 0 ? -1 : 1,
+  }));
 const digits = (v: string) => v.replace(/\D/g, "").slice(0, 8);
 
 /**
@@ -34,37 +50,67 @@ const digits = (v: string) => v.replace(/\D/g, "").slice(0, 8);
  * repair…) and discounts are lines on the bill. Opening WhatsApp is a separate
  * tap so popup blockers never eat it.
  */
-export function SendBillDialog({ customer, today, onClose }: { customer: DialogCustomer; today: string; onClose: () => void }) {
+export function SendBillDialog({
+  customer,
+  today,
+  onClose,
+}: {
+  customer: DialogCustomer;
+  today: string;
+  onClose: () => void;
+}) {
   const router = useRouter();
   const { run, pending, error } = useAction(sendBillAction);
   const [result, setResult] = useState<SendBillResult | null>(null);
   const [copied, setCopied] = useState(false);
 
   const open = !!customer.open_invoice_no;
-  const initialPkg = open ? customer.open_package_amount || customer.open_invoice_amount - chargesTotal(parseCharges(customer.open_extra_charges)) : customer.sell_price;
+  const initialPkg = open
+    ? customer.open_package_amount ||
+      customer.open_invoice_amount -
+        chargesTotal(parseCharges(customer.open_extra_charges))
+    : customer.sell_price;
   const [pkgAmount, setPkgAmount] = useState(String(initialPkg));
-  const [lines, setLines] = useState<Line[]>(() => (open ? toLines(customer.open_extra_charges) : []));
+  const [lines, setLines] = useState<Line[]>(() =>
+    open ? toLines(customer.open_extra_charges) : [],
+  );
   const [localError, setLocalError] = useState<string | null>(null);
 
-  const period = open ? { from: customer.open_period_from, to: customer.open_period_to } : nextPeriod(customer.expires_on, today, customer, customer.billing_day);
-  const charges: Charge[] = lines.filter((l) => l.label.trim() || l.amount).map((l) => ({ label: l.label.trim(), amount: l.sign * Number(l.amount || 0) }));
+  const period = open
+    ? { from: customer.open_period_from, to: customer.open_period_to }
+    : nextPeriod(customer.expires_on, today, customer, customer.billing_day);
+  const charges: Charge[] = lines
+    .filter((l) => l.label.trim() || l.amount)
+    .map((l) => ({
+      label: l.label.trim(),
+      amount: l.sign * Number(l.amount || 0),
+    }));
   const total = Number(pkgAmount || 0) + chargesTotal(charges);
 
-  const update = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
-  const add = (label: string, sign: 1 | -1) => setLines((ls) => [...ls, { key: ++lineKey, label, amount: "", sign }]);
+  const update = (key: number, patch: Partial<Line>) =>
+    setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  const add = (label: string, sign: 1 | -1) =>
+    setLines((ls) => [...ls, { key: ++lineKey, label, amount: "", sign }]);
 
   const submit = (replace: boolean) => {
     setLocalError(null);
-    if (charges.some((c) => !c.label)) return setLocalError("Give every extra charge a description.");
-    if (charges.some((c) => c.amount === 0)) return setLocalError("Enter an amount for every extra charge, or remove it.");
-    if (total <= 0) return setLocalError("The bill total must be more than zero.");
+    if (charges.some((c) => !c.label))
+      return setLocalError("Give every extra charge a description.");
+    if (charges.some((c) => c.amount === 0))
+      return setLocalError(
+        "Enter an amount for every extra charge, or remove it.",
+      );
+    if (total <= 0)
+      return setLocalError("The bill total must be more than zero.");
     run(
       {
         customer_id: customer.customer_id,
         replace,
         charges,
         // "Void & issue new" re-prices from the package unless the amount was changed here.
-        ...(!replace || Number(pkgAmount) !== initialPkg ? { package_amount: Number(pkgAmount || 0) } : {}),
+        ...(!replace || Number(pkgAmount) !== initialPkg
+          ? { package_amount: Number(pkgAmount || 0) }
+          : {}),
       },
       (r) => {
         setResult(r);
@@ -74,19 +120,29 @@ export function SendBillDialog({ customer, today, onClose }: { customer: DialogC
   };
 
   return (
-    <Modal open onClose={onClose} title={result ? `Bill ${result.invoiceNo}` : `Send bill — ${customer.name}`}>
+    <Modal
+      open
+      onClose={onClose}
+      title={
+        result ? `Bill ${result.invoiceNo}` : `Send bill — ${customer.name}`
+      }
+    >
       <FormError error={localError ?? error} />
       {!result ? (
         <div className="space-y-4">
           <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
             {open ? (
               <>
-                Open bill <strong>{customer.open_invoice_no}</strong> · {formatDate(period.from)} – {formatDate(period.to)}
+                Open bill <strong>{customer.open_invoice_no}</strong> ·{" "}
+                {formatDate(period.from)} – {formatDate(period.to)}
               </>
             ) : (
               <>
                 New bill · {formatDate(period.from)} – {formatDate(period.to)}
-                <span className="text-slate-400"> · {cycleLabel(customer)}</span>
+                <span className="text-slate-400">
+                  {" "}
+                  · {cycleLabel(customer)}
+                </span>
               </>
             )}
           </div>
@@ -94,10 +150,16 @@ export function SendBillDialog({ customer, today, onClose }: { customer: DialogC
           <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
             <div className="flex items-center gap-3 p-3">
               <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-semibold">{customer.package_name}</div>
+                <div className="truncate text-sm font-semibold">
+                  {customer.package_name}
+                </div>
                 <div className="text-xs text-slate-500">Package</div>
               </div>
-              <MoneyInput value={pkgAmount} onChange={(v) => setPkgAmount(digits(v))} label="Package amount" />
+              <MoneyInput
+                value={pkgAmount}
+                onChange={(v) => setPkgAmount(digits(v))}
+                label="Package amount"
+              />
             </div>
             {lines.map((l) => (
               <div key={l.key} className="flex items-center gap-2 p-3">
@@ -105,7 +167,11 @@ export function SendBillDialog({ customer, today, onClose }: { customer: DialogC
                   type="button"
                   onClick={() => update(l.key, { sign: l.sign === 1 ? -1 : 1 })}
                   className={`h-10 w-9 shrink-0 rounded-lg text-lg font-bold ${l.sign === 1 ? "bg-slate-100 text-slate-700" : "bg-emerald-50 text-emerald-700"}`}
-                  aria-label={l.sign === 1 ? "Charge (tap to make it a discount)" : "Discount (tap to make it a charge)"}
+                  aria-label={
+                    l.sign === 1
+                      ? "Charge (tap to make it a discount)"
+                      : "Discount (tap to make it a charge)"
+                  }
                 >
                   {l.sign === 1 ? "+" : "−"}
                 </button>
@@ -117,28 +183,56 @@ export function SendBillDialog({ customer, today, onClose }: { customer: DialogC
                   aria-label="Charge description"
                   onChange={(e) => update(l.key, { label: e.target.value })}
                 />
-                <MoneyInput value={l.amount} onChange={(v) => update(l.key, { amount: digits(v) })} label={`${l.label || "Charge"} amount`} />
-                <button type="button" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} className="h-10 w-8 shrink-0 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-red-600" aria-label="Remove">
+                <MoneyInput
+                  value={l.amount}
+                  onChange={(v) => update(l.key, { amount: digits(v) })}
+                  label={`${l.label || "Charge"} amount`}
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLines((ls) => ls.filter((x) => x.key !== l.key))
+                  }
+                  className="h-10 w-8 shrink-0 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-red-600"
+                  aria-label="Remove"
+                >
                   ✕
                 </button>
               </div>
             ))}
             <div className="flex items-center justify-between gap-3 bg-slate-50 p-3">
-              <span className="text-sm font-semibold text-slate-600">Total</span>
-              <span className={`text-xl font-bold tabular-nums ${total > 0 ? "text-slate-900" : "text-red-600"}`}>{formatMoney(total)}</span>
+              <span className="text-sm font-semibold text-slate-600">
+                Total
+              </span>
+              <span
+                className={`text-xl font-bold tabular-nums ${total > 0 ? "text-slate-900" : "text-red-600"}`}
+              >
+                {formatMoney(total)}
+              </span>
             </div>
           </div>
 
           {lines.length < MAX_CHARGES && (
             <div>
-              <div className="mb-1.5 text-xs font-medium text-slate-500">Add a charge or discount</div>
+              <div className="mb-1.5 text-xs font-medium text-slate-500">
+                Add a charge or discount
+              </div>
               <div className="flex flex-wrap gap-1.5">
                 {QUICK_ADD.map((q) => (
-                  <button key={q.label} type="button" className="btn-secondary btn-sm" onClick={() => add(q.label, q.sign)}>
+                  <button
+                    key={q.label}
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    onClick={() => add(q.label, q.sign)}
+                  >
                     + {q.label}
                   </button>
                 ))}
-                <button type="button" className="btn-secondary btn-sm" onClick={() => add("", 1)}>
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  onClick={() => add("", 1)}
+                >
                   + Other
                 </button>
               </div>
@@ -146,11 +240,19 @@ export function SendBillDialog({ customer, today, onClose }: { customer: DialogC
           )}
 
           <div className="space-y-2 pt-1">
-            <button className="btn-primary w-full py-3 text-base" disabled={pending} onClick={() => submit(false)}>
+            <button
+              className="btn-primary w-full py-3 text-base"
+              disabled={pending}
+              onClick={() => submit(false)}
+            >
               {pending ? "Working…" : open ? "Save & send" : "Create bill"}
             </button>
             {open && (
-              <button className="btn-secondary w-full" disabled={pending} onClick={() => submit(true)}>
+              <button
+                className="btn-secondary w-full"
+                disabled={pending}
+                onClick={() => submit(true)}
+              >
                 Void this bill &amp; issue a new one
               </button>
             )}
@@ -159,13 +261,25 @@ export function SendBillDialog({ customer, today, onClose }: { customer: DialogC
       ) : (
         <div className="space-y-4">
           <p className="text-sm text-slate-600">
-            {result.reused ? "Bill updated" : "Bill created"} — <strong>{formatMoney(result.amount)}</strong>. Tap below, then press send in WhatsApp.
+            {result.reused ? "Bill updated" : "Bill created"} —{" "}
+            <strong>{formatMoney(result.amount)}</strong>. Tap below, then press
+            send in WhatsApp.
           </p>
-          <a href={result.waUrl} target="_blank" rel="noopener noreferrer" className="btn-whatsapp w-full py-3 text-base">
+          <a
+            href={result.waUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn-whatsapp w-full py-3 text-base"
+          >
             Open WhatsApp
           </a>
           <div className="flex gap-2">
-            <a href={result.billUrl} target="_blank" rel="noopener noreferrer" className="btn-secondary flex-1">
+            <a
+              href={result.billUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-secondary flex-1"
+            >
               Preview bill
             </a>
             <button
@@ -184,18 +298,52 @@ export function SendBillDialog({ customer, today, onClose }: { customer: DialogC
   );
 }
 
-function MoneyInput({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
+function MoneyInput({
+  value,
+  onChange,
+  label,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  label: string;
+}) {
   return (
     <div className="relative w-28 shrink-0">
-      <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs text-slate-400">Rs</span>
-      <input className="input pl-8 text-right tabular-nums" inputMode="numeric" pattern="[0-9]*" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} placeholder="0" />
+      <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs text-slate-400">
+        Rs
+      </span>
+      <input
+        className="input pl-8 text-right tabular-nums"
+        inputMode="numeric"
+        pattern="[0-9]*"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        aria-label={label}
+        placeholder="0"
+      />
     </div>
   );
 }
 
-type PayTarget = { key: string; invoice_no: string; label: string; detail: string; amount: number; renews: boolean; period: { from: string; to: string } };
+type PayTarget = {
+  key: string;
+  invoice_no: string;
+  label: string;
+  detail: string;
+  amount: number;
+  renews: boolean;
+  period: { from: string; to: string };
+};
 
-export function PaymentDialog({ customer, today, onClose }: { customer: DialogCustomer; today: string; onClose: () => void }) {
+export function PaymentDialog({
+  customer,
+  today,
+  onClose,
+}: {
+  customer: DialogCustomer;
+  today: string;
+  onClose: () => void;
+}) {
   const router = useRouter();
   const { run, pending, error } = useAction(recordPaymentAction);
   const [done, setDone] = useState<string | null>(null);
@@ -217,9 +365,13 @@ export function PaymentDialog({ customer, today, onClose }: { customer: DialogCu
     {
       key: "renewal",
       invoice_no: customer.open_invoice_no,
-      label: customer.open_invoice_no ? `Bill ${customer.open_invoice_no}` : "Next month",
+      label: customer.open_invoice_no
+        ? `Bill ${customer.open_invoice_no}`
+        : "Next month",
       detail: `${customer.open_invoice_no ? "" : "A bill is created and paid together · "}activates ${formatDate(renewal.from)} → ${formatDate(renewal.to)}`,
-      amount: customer.open_invoice_no ? customer.open_invoice_amount : customer.sell_price,
+      amount: customer.open_invoice_no
+        ? customer.open_invoice_amount
+        : customer.sell_price,
       renews: true,
       period: renewal,
     },
@@ -232,7 +384,9 @@ export function PaymentDialog({ customer, today, onClose }: { customer: DialogCu
     <Modal open onClose={onClose} title={`Record payment — ${customer.name}`}>
       {done ? (
         <div className="space-y-4">
-          <p className="rounded-lg bg-emerald-50 px-3 py-3 text-sm text-emerald-800">{done}</p>
+          <p className="rounded-lg bg-emerald-50 px-3 py-3 text-sm text-emerald-800">
+            {done}
+          </p>
           <button className="btn-primary w-full" onClick={onClose}>
             Done
           </button>
@@ -243,14 +397,21 @@ export function PaymentDialog({ customer, today, onClose }: { customer: DialogCu
           onSubmit={(e) => {
             e.preventDefault();
             const v = formToObject(e.currentTarget);
-            run({ ...v, customer_id: customer.customer_id, invoice_no: target.invoice_no }, (r) => {
-              setDone(
-                target.renews
-                  ? `Saved ${r.payment.payment_id}. Service now runs until ${formatDate(r.customer.expires_on)}.`
-                  : `Saved ${r.payment.payment_id}. Dues ${r.invoice.invoice_no} are cleared; service dates unchanged.`,
-              );
-              router.refresh();
-            });
+            run(
+              {
+                ...v,
+                customer_id: customer.customer_id,
+                invoice_no: target.invoice_no,
+              },
+              (r) => {
+                setDone(
+                  target.renews
+                    ? `Saved ${r.payment.payment_id}. Service now runs until ${formatDate(r.customer.expires_on)}.`
+                    : `Saved ${r.payment.payment_id}. Dues ${r.invoice.invoice_no} are cleared; service dates unchanged.`,
+                );
+                router.refresh();
+              },
+            );
           }}
         >
           <FormError error={error} />
@@ -259,7 +420,10 @@ export function PaymentDialog({ customer, today, onClose }: { customer: DialogCu
               <legend className="label">What is this payment for?</legend>
               <div className="space-y-2">
                 {targets.map((t) => (
-                  <label key={t.key} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 ${t.key === target.key ? "border-brand-500 bg-brand-50" : "border-slate-200"}`}>
+                  <label
+                    key={t.key}
+                    className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 ${t.key === target.key ? "border-brand-500 bg-brand-50" : "border-slate-200"}`}
+                  >
                     <input
                       type="radio"
                       name="_target"
@@ -273,9 +437,13 @@ export function PaymentDialog({ customer, today, onClose }: { customer: DialogCu
                     <span className="min-w-0 flex-1">
                       <span className="flex justify-between gap-2 text-sm font-semibold">
                         <span>{t.label}</span>
-                        <span className="tabular-nums">{formatMoney(t.amount)}</span>
+                        <span className="tabular-nums">
+                          {formatMoney(t.amount)}
+                        </span>
                       </span>
-                      <span className="block text-xs text-slate-500">{t.detail}</span>
+                      <span className="block text-xs text-slate-500">
+                        {t.detail}
+                      </span>
                     </span>
                   </label>
                 ))}
@@ -283,9 +451,13 @@ export function PaymentDialog({ customer, today, onClose }: { customer: DialogCu
             </fieldset>
           ) : (
             <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
-              {customer.open_invoice_no ? `Bill ${customer.open_invoice_no}` : "No open bill — one will be created and paid together"}.
+              {customer.open_invoice_no
+                ? `Bill ${customer.open_invoice_no}`
+                : "No open bill — one will be created and paid together"}
+              .
               <br />
-              Activates <strong>{formatDate(target.period.from)}</strong> → <strong>{formatDate(target.period.to)}</strong>
+              Activates <strong>{formatDate(target.period.from)}</strong> →{" "}
+              <strong>{formatDate(target.period.to)}</strong>
             </div>
           )}
           <div className="grid grid-cols-2 gap-3">
@@ -293,16 +465,34 @@ export function PaymentDialog({ customer, today, onClose }: { customer: DialogCu
               <label className="label" htmlFor="amount">
                 Amount (Rs)
               </label>
-              <input id="amount" name="amount" className="input" inputMode="numeric" pattern="[0-9]*" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} required />
+              <input
+                id="amount"
+                name="amount"
+                className="input"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))}
+                required
+              />
             </div>
             <div>
               <label className="label" htmlFor="method">
                 Method
               </label>
-              <select id="method" name="method" className="input" defaultValue="easypaisa">
+              <select
+                id="method"
+                name="method"
+                className="input"
+                defaultValue="easypaisa"
+              >
                 {PAYMENT_METHODS.map((m) => (
                   <option key={m} value={m}>
-                    {m === "jazzcash" ? "JazzCash" : m === "easypaisa" ? "Easypaisa" : m[0]!.toUpperCase() + m.slice(1)}
+                    {m === "jazzcash"
+                      ? "JazzCash"
+                      : m === "easypaisa"
+                        ? "Easypaisa"
+                        : m[0]!.toUpperCase() + m.slice(1)}
                   </option>
                 ))}
               </select>
@@ -312,7 +502,15 @@ export function PaymentDialog({ customer, today, onClose }: { customer: DialogCu
             <label className="label" htmlFor="paid_on">
               Paid on
             </label>
-            <input id="paid_on" name="paid_on" type="date" className="input" defaultValue={today} max={today} required />
+            <input
+              id="paid_on"
+              name="paid_on"
+              type="date"
+              className="input"
+              defaultValue={today}
+              max={today}
+              required
+            />
           </div>
           <div>
             <label className="label" htmlFor="notes">
@@ -333,21 +531,37 @@ export function PaymentDialog({ customer, today, onClose }: { customer: DialogCu
  * "Activate now, pay later": the customer's next term starts today (or when
  * the current one ends) and the bill stays open as an outstanding due.
  */
-export function CreditDialog({ customer, today, onClose }: { customer: DialogCustomer; today: string; onClose: () => void }) {
+export function CreditDialog({
+  customer,
+  today,
+  onClose,
+}: {
+  customer: DialogCustomer;
+  today: string;
+  onClose: () => void;
+}) {
   const router = useRouter();
   const { run, pending, error } = useAction(activateOnCreditAction);
   const [done, setDone] = useState<string | null>(null);
   const period = customer.open_invoice_no
     ? { from: customer.open_period_from, to: customer.open_period_to }
     : nextPeriod(customer.expires_on, today, customer, customer.billing_day);
-  const amount = customer.open_invoice_no ? customer.open_invoice_amount : customer.sell_price;
+  const amount = customer.open_invoice_no
+    ? customer.open_invoice_amount
+    : customer.sell_price;
   const owed = customer.dues.reduce((s, d) => s + d.amount, 0);
 
   return (
-    <Modal open onClose={onClose} title={`Activate now, pay later — ${customer.name}`}>
+    <Modal
+      open
+      onClose={onClose}
+      title={`Activate now, pay later — ${customer.name}`}
+    >
       {done ? (
         <div className="space-y-4">
-          <p className="rounded-lg bg-emerald-50 px-3 py-3 text-sm text-emerald-800">{done}</p>
+          <p className="rounded-lg bg-emerald-50 px-3 py-3 text-sm text-emerald-800">
+            {done}
+          </p>
           <button className="btn-primary w-full" onClick={onClose}>
             Done
           </button>
@@ -357,34 +571,69 @@ export function CreditDialog({ customer, today, onClose }: { customer: DialogCus
           className="space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
-            run({ ...formToObject(e.currentTarget), customer_id: customer.customer_id }, (r) => {
-              setDone(`Service active until ${formatDate(r.customer.expires_on)}. ${r.invoice.invoice_no} (${formatMoney(r.invoice.amount)}) is now outstanding, promised by ${formatDate(r.invoice.due_on)}.`);
-              router.refresh();
-            });
+            run(
+              {
+                ...formToObject(e.currentTarget),
+                customer_id: customer.customer_id,
+              },
+              (r) => {
+                setDone(
+                  `Service active until ${formatDate(r.customer.expires_on)}. ${r.invoice.invoice_no} (${formatMoney(r.invoice.amount)}) is now outstanding, promised by ${formatDate(r.invoice.due_on)}.`,
+                );
+                router.refresh();
+              },
+            );
           }}
         >
           <FormError error={error} />
           <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
-            Starts service <strong>{formatDate(period.from)}</strong> → <strong>{formatDate(period.to)}</strong> now, without a payment.{" "}
-            {customer.open_invoice_no ? `Bill ${customer.open_invoice_no}` : "A bill"} for <strong>{formatMoney(amount)}</strong> stays open as dues until it is paid.
-            {!customer.open_invoice_no && <span className="block text-xs text-slate-500">To add charges first, use Send bill, then come back here.</span>}
+            Starts service <strong>{formatDate(period.from)}</strong> →{" "}
+            <strong>{formatDate(period.to)}</strong> now, without a payment.{" "}
+            {customer.open_invoice_no
+              ? `Bill ${customer.open_invoice_no}`
+              : "A bill"}{" "}
+            for <strong>{formatMoney(amount)}</strong> stays open as dues until
+            it is paid.
+            {!customer.open_invoice_no && (
+              <span className="block text-xs text-slate-500">
+                To add charges first, use Send bill, then come back here.
+              </span>
+            )}
           </div>
           {owed > 0 && (
             <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-              Already owes <strong>{formatMoney(owed)}</strong> from {customer.dues.length} earlier month{customer.dues.length === 1 ? "" : "s"}.
+              Already owes <strong>{formatMoney(owed)}</strong> from{" "}
+              {customer.dues.length} earlier month
+              {customer.dues.length === 1 ? "" : "s"}.
             </p>
           )}
           <div>
             <label className="label" htmlFor="due_on">
               Promised payment date
             </label>
-            <input id="due_on" name="due_on" type="date" className="input" min={today} defaultValue={addDays(today, 7)} required />
+            <input
+              id="due_on"
+              name="due_on"
+              type="date"
+              className="input"
+              min={today}
+              defaultValue={addDays(today, 7)}
+              required
+            />
           </div>
           <div>
             <label className="label" htmlFor="creason">
               Reason
             </label>
-            <input id="creason" name="reason" className="input" required minLength={3} maxLength={500} placeholder="e.g. liability — will pay after salary" />
+            <input
+              id="creason"
+              name="reason"
+              className="input"
+              required
+              minLength={3}
+              maxLength={500}
+              placeholder="e.g. liability — will pay after salary"
+            />
           </div>
           <button className="btn-primary w-full py-3" disabled={pending}>
             {pending ? "Activating…" : "Activate service now"}
@@ -395,20 +644,37 @@ export function CreditDialog({ customer, today, onClose }: { customer: DialogCus
   );
 }
 
-export function StatusDialog({ customer, onClose }: { customer: DialogCustomer; onClose: () => void }) {
+export function StatusDialog({
+  customer,
+  onClose,
+}: {
+  customer: DialogCustomer;
+  onClose: () => void;
+}) {
   const router = useRouter();
   const { run, pending, error } = useAction(setCustomerStatusAction);
-  const options = customer.account_status === "active" ? (["suspended", "cancelled"] as const) : (["active", "suspended", "cancelled"] as const).filter((s) => s !== customer.account_status);
+  const options =
+    customer.account_status === "active"
+      ? (["suspended", "cancelled"] as const)
+      : (["active", "suspended", "cancelled"] as const).filter(
+          (s) => s !== customer.account_status,
+        );
   return (
     <Modal open onClose={onClose} title={`Account status — ${customer.name}`}>
       <form
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          run({ ...formToObject(e.currentTarget), customer_id: customer.customer_id }, () => {
-            router.refresh();
-            onClose();
-          });
+          run(
+            {
+              ...formToObject(e.currentTarget),
+              customer_id: customer.customer_id,
+            },
+            () => {
+              router.refresh();
+              onClose();
+            },
+          );
         }}
       >
         <FormError error={error} />
@@ -422,7 +688,9 @@ export function StatusDialog({ customer, onClose }: { customer: DialogCustomer; 
           <select id="account_status" name="account_status" className="input">
             {options.map((s) => (
               <option key={s} value={s}>
-                {s === "active" ? "Active (reactivate)" : s[0]!.toUpperCase() + s.slice(1)}
+                {s === "active"
+                  ? "Active (reactivate)"
+                  : s[0]!.toUpperCase() + s.slice(1)}
               </option>
             ))}
           </select>
@@ -431,7 +699,15 @@ export function StatusDialog({ customer, onClose }: { customer: DialogCustomer; 
           <label className="label" htmlFor="reason">
             Reason
           </label>
-          <input id="reason" name="reason" className="input" required minLength={3} maxLength={500} placeholder="e.g. non-payment, moved away" />
+          <input
+            id="reason"
+            name="reason"
+            className="input"
+            required
+            minLength={3}
+            maxLength={500}
+            placeholder="e.g. non-payment, moved away"
+          />
         </div>
         <button className="btn-danger w-full" disabled={pending}>
           {pending ? "Saving…" : "Save status"}

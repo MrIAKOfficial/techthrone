@@ -17,7 +17,10 @@ export default async function SettingsPage() {
   }));
   return (
     <>
-      <PageHeader title="Settings" subtitle="Stored in the Settings tab; every change is audited" />
+      <PageHeader
+        title="Settings"
+        subtitle="Stored in the Settings tab; every change is audited"
+      />
       <SettingsForm fields={fields} />
     </>
   );
