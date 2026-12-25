@@ -16,7 +16,7 @@ import { getSnapshot } from "@/lib/server/read";
 import { settingsOf } from "@/lib/snapshot";
 import { formatDate, todayIn } from "@/lib/time";
 import { BarList, TrendChart } from "@/components/charts";
-import { Badge, Card, change, Notice, PageHeader, Stat } from "@/components/ui";
+import { Card, change, Notice, PageHeader, Stat } from "@/components/ui";
 import { DashboardFilters } from "./DashboardFilters";
 import { ReminderSetup } from "./ReminderSetup";
 
@@ -80,7 +80,10 @@ export default async function Dashboard({
         </Notice>
       )}
 
-      <ReminderSetup publicKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? ""} times="9 AM, 2 PM and 8 PM" />
+      <ReminderSetup
+        publicKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? ""}
+        times="9 AM, 2 PM and 8 PM"
+      />
 
       {/* Operations at a glance: always "now", unaffected by the filters. */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -128,6 +131,70 @@ export default async function Dashboard({
           </div>
         </Link>
       )}
+
+      {/* Needs attention: the first thing to act on. */}
+      <section className="mt-6">
+        <div className="mb-3 flex items-baseline justify-between gap-3">
+          <h2 className="flex items-center gap-2 text-lg font-bold tracking-tight">
+            Needs attention
+            {attention.length > 0 && (
+              <span className="rounded-md bg-red-50 px-1.5 text-sm font-semibold text-red-700 tabular-nums">
+                {attention.length}
+              </span>
+            )}
+          </h2>
+          {attention.length > 0 && (
+            <Link
+              href="/customers?view=attention"
+              className="text-sm font-semibold text-brand-600 hover:underline"
+            >
+              View all
+            </Link>
+          )}
+        </div>
+        {attention.length === 0 ? (
+          <div className="card flex items-center gap-3 px-4 py-4 text-sm text-slate-600">
+            <span
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-50 text-emerald-600"
+              aria-hidden="true"
+            >
+              ✓
+            </span>
+            Nothing urgent. Every customer is billed and up to date.
+          </div>
+        ) : (
+          <ul className="card divide-y divide-slate-100 overflow-hidden">
+            {attention.slice(0, 6).map((x) => (
+              <li key={x.customerId}>
+                <Link
+                  href={`/customers/${encodeURIComponent(x.customerId)}`}
+                  className={`flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50 ${x.severity === "high" ? "shadow-[inset_3px_0_0_#ef4444]" : "shadow-[inset_3px_0_0_#f59e0b]"}`}
+                >
+                  <div className="min-w-0">
+                    <div className="truncate font-medium">{x.name}</div>
+                    <div className="text-xs text-slate-500">{x.customerId}</div>
+                  </div>
+                  <span
+                    className={`max-w-[60%] rounded-lg px-2 py-1 text-right text-xs font-semibold ${x.severity === "high" ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-800"}`}
+                  >
+                    {x.reason}
+                  </span>
+                </Link>
+              </li>
+            ))}
+            {attention.length > 6 && (
+              <li>
+                <Link
+                  href="/customers?view=attention"
+                  className="block px-4 py-2.5 text-center text-sm font-semibold text-brand-600 hover:bg-slate-50"
+                >
+                  See {attention.length - 6} more
+                </Link>
+              </li>
+            )}
+          </ul>
+        )}
+      </section>
 
       {a && (
         <>
@@ -449,39 +516,6 @@ export default async function Dashboard({
             />
           </div>
         </>
-      )}
-
-      <h2 className="mt-8 mb-3 text-lg font-bold tracking-tight">
-        Needs attention
-      </h2>
-      {attention.length === 0 ? (
-        <div className="card px-4 py-6 text-center text-sm text-slate-500">
-          Nothing urgent.
-        </div>
-      ) : (
-        <ul className="card divide-y divide-slate-100 overflow-hidden">
-          {attention.slice(0, 25).map((x) => (
-            <li key={x.customerId}>
-              <Link
-                href={`/customers/${encodeURIComponent(x.customerId)}`}
-                className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50"
-              >
-                <div className="min-w-0">
-                  <div className="truncate font-medium">{x.name}</div>
-                  <div className="text-xs text-slate-500">{x.customerId}</div>
-                </div>
-                <Badge tone={x.severity === "high" ? "red" : "amber"}>
-                  {x.reason}
-                </Badge>
-              </Link>
-            </li>
-          ))}
-          {attention.length > 25 && (
-            <li className="px-4 py-2 text-center text-xs text-slate-500">
-              and {attention.length - 25} more
-            </li>
-          )}
-        </ul>
       )}
     </>
   );

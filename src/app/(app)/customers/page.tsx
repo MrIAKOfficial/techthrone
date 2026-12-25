@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { can } from "@/lib/auth/permissions";
+import { needsAttention } from "@/lib/domain/derive";
 import { customerRows, dialogCustomer } from "@/lib/domain/views";
 import { requireActor } from "@/lib/server/actor";
 import { businessTz } from "@/lib/server/deps";
@@ -20,16 +21,30 @@ export default async function CustomersPage() {
   const settings = settingsOf(snapshot);
   const origin = await appOrigin();
 
-  const rows: BoardRow[] = customerRows(snapshot, today, origin, settings).map((r) => ({
-    ...dialogCustomer(r),
-    area: r.area,
-    address: r.address,
-    bill_status: r.bill_status,
-    days_left: r.days_left,
-    expiry_label: r.expiry_label,
-    dues_amount: r.dues_amount,
-    remind_url: can(actor.role, "invoices.generate") ? r.remind_url : "",
-  }));
+  const attention = new Map(
+    needsAttention(
+      snapshot.customers.map((r) => r.data),
+      snapshot.invoices.map((r) => r.data),
+      today,
+    ).map((a) => [
+      a.customerId,
+      { reason: a.reason, severity: a.severity, rank: a.sort },
+    ]),
+  );
+
+  const rows: BoardRow[] = customerRows(snapshot, today, origin, settings).map(
+    (r) => ({
+      ...dialogCustomer(r),
+      area: r.area,
+      address: r.address,
+      bill_status: r.bill_status,
+      days_left: r.days_left,
+      expiry_label: r.expiry_label,
+      dues_amount: r.dues_amount,
+      remind_url: can(actor.role, "invoices.generate") ? r.remind_url : "",
+      attention: attention.get(r.customer_id) ?? null,
+    }),
+  );
 
   return (
     <>
@@ -48,7 +63,12 @@ export default async function CustomersPage() {
         <CustomersBoard
           rows={rows}
           today={today}
-          perms={{ write: can(actor.role, "customers.write"), bill: can(actor.role, "invoices.generate"), pay: can(actor.role, "payments.record"), credit: can(actor.role, "credit.grant") }}
+          perms={{
+            write: can(actor.role, "customers.write"),
+            bill: can(actor.role, "invoices.generate"),
+            pay: can(actor.role, "payments.record"),
+            credit: can(actor.role, "credit.grant"),
+          }}
         />
       </Suspense>
     </>
