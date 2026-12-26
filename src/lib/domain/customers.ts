@@ -4,6 +4,7 @@ import { conflict, forbidden, invalid, notFound } from "@/lib/pipeline/errors";
 import { ACCOUNT_STATUSES, CONNECTION_TYPES, type Customer } from "@/lib/schema";
 import { findRow, type Row } from "@/lib/snapshot";
 import { dayOf, todayIn } from "@/lib/time";
+import { hasHistory } from "./derive";
 import { email, optionalDate, optionalText, reason, requiredText, whatsapp } from "./common";
 
 const fields = {
@@ -170,8 +171,14 @@ export const deleteCustomer: Operation<z.infer<typeof deleteInput>, { mode: "del
       throw invalid(
         `${row.data.name} still has unpaid bill ${unpaid.data.invoice_no}. Record the payment, or void / write it off on their page, then delete.`,
       );
-    const hasHistory = bills.length > 0 || snapshot.payments.some((p) => p.data.customer_id === row.data.customer_id);
-    if (!hasHistory) {
+    // Service dates, bills or payments are history: keep them (archive). Only a
+    // customer who was never connected and has no records is removed for good.
+    const keep = hasHistory(
+      row.data,
+      bills.map((i) => i.data),
+      snapshot.payments.map((p) => p.data),
+    );
+    if (!keep) {
       tx.remove("customers", row);
       tx.audit({ action: "customer.delete", targetType: "customer", targetId: row.data.customer_id, before: row.data, reason: input.reason });
       return { mode: "deleted" };

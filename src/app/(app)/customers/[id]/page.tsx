@@ -10,7 +10,7 @@ import { billLines } from "@/lib/billing/charges";
 import { billUrl } from "@/lib/billing/links";
 import { portalUrl } from "@/lib/billing/portal";
 import { sessionEnv } from "@/lib/env";
-import { isDue } from "@/lib/domain/derive";
+import { hasHistory, isDue, serviceHistory } from "@/lib/domain/derive";
 import { customerRows, dialogCustomer } from "@/lib/domain/views";
 import { displayWhatsapp, formatMoney } from "@/lib/format";
 import { requireActor } from "@/lib/server/actor";
@@ -79,7 +79,8 @@ export default async function CustomerPage({
   const canWrite = can(actor.role, "customers.write");
   const archived = !!row.archived_on;
   const openBill = invoices.find((i) => i.status === "unpaid");
-  const hasHistory = invoices.length > 0 || payments.length > 0;
+  const keepHistory = hasHistory(row, invoices, payments);
+  const history = serviceHistory(row, invoices, payments);
 
   return (
     <>
@@ -97,8 +98,15 @@ export default async function CustomerPage({
               Archived on {formatDate(row.archived_on)}
             </div>
             <div className="text-xs">
-              Hidden from lists, counts and reminders. Their bills and payments
-              are kept in the records.
+              Hidden from lists, counts and reminders. Their service, bills and
+              payments are kept below and in reports.
+            </div>
+            <div className="mt-1 text-xs font-medium">
+              {history.from
+                ? `Customer ${formatDate(history.from)} – ${formatDate(history.to)}`
+                : "Never connected"}{" "}
+              · {history.bills} bill{history.bills === 1 ? "" : "s"} ·{" "}
+              {formatMoney(history.paid)} paid in total
             </div>
           </div>
           {canWrite && (
@@ -436,9 +444,9 @@ export default async function CustomerPage({
               <p className="mt-0.5 text-slate-600">
                 {openBill
                   ? `Settle bill ${openBill.invoice_no} first: record the payment, or void or write it off above.`
-                  : hasHistory
-                    ? `${row.name} has bills or payments, so they will be archived: hidden everywhere, history kept, and can be restored.`
-                    : `${row.name} has no bills or payments, so they will be removed for good.`}
+                  : keepHistory
+                    ? `${row.name} has service history, bills or payments, so they will be archived: hidden from lists, with their full history kept. They can be restored.`
+                    : `${row.name} was never connected and has no bills or payments, so they will be removed for good.`}
               </p>
             </div>
             {!openBill && (
@@ -448,12 +456,12 @@ export default async function CustomerPage({
                 label="Delete customer"
                 title={`Delete ${row.name}`}
                 description={
-                  hasHistory
-                    ? "They will be archived and marked Cancelled. Their bills and payments stay, so profit and reports do not change. You can restore them later."
+                  keepHistory
+                    ? "They will be archived and marked Cancelled. Their service dates, bills and payments are all kept, so profit and reports do not change. You can see them under Customers → archived, and restore them later."
                     : "This removes the customer completely. It cannot be undone."
                 }
                 confirmLabel={
-                  hasHistory ? "Archive customer" : "Delete for good"
+                  keepHistory ? "Archive customer" : "Delete for good"
                 }
                 redirectTo="/customers"
                 className="btn-danger"

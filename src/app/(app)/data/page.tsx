@@ -49,6 +49,7 @@ export default async function DataPage() {
     today,
     await appOrigin(),
     settingsOf(snapshot),
+    { archived: "include" },
   );
   const joinedCols = [
     "customer_id",
@@ -68,6 +69,7 @@ export default async function DataPage() {
     "open_invoice_amount",
     "open_invoice_due",
     "joined_on",
+    "archived_on",
     "notes",
   ];
   const sets: ExportSet[] = [

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { restoreCustomerAction } from "@/app/actions";
 import { can } from "@/lib/auth/permissions";
+import { serviceHistory } from "@/lib/domain/derive";
 import { formatMoney } from "@/lib/format";
 import { requireActor } from "@/lib/server/actor";
 import { getSnapshot } from "@/lib/server/read";
@@ -14,9 +15,8 @@ export default async function ArchivedCustomersPage() {
   const actor = await requireActor("customers.read");
   const snapshot = await getSnapshot();
   const write = can(actor.role, "customers.write");
-  const paid = new Map<string, number>();
-  for (const { data: p } of snapshot.payments)
-    paid.set(p.customer_id, (paid.get(p.customer_id) ?? 0) + p.amount);
+  const invoices = snapshot.invoices.map((i) => i.data);
+  const payments = snapshot.payments.map((p) => p.data);
   const pkgs = new Map(
     snapshot.packages.map((p) => [p.data.package_id, p.data.package_name]),
   );
@@ -64,8 +64,14 @@ export default async function ArchivedCustomersPage() {
                   {c.area ? ` · ${c.area}` : ""}
                 </div>
                 <div className="text-xs text-slate-500">
-                  Archived {formatDate(c.archived_on)} · paid{" "}
-                  {formatMoney(paid.get(c.customer_id) ?? 0)} in total
+                  {(() => {
+                    const h = serviceHistory(c, invoices, payments);
+                    return `Archived ${formatDate(c.archived_on)} · ${
+                      h.from
+                        ? `service ${formatDate(h.from)} – ${formatDate(h.to)}`
+                        : "never connected"
+                    } · ${h.bills} bill${h.bills === 1 ? "" : "s"} · ${formatMoney(h.paid)} paid`;
+                  })()}
                 </div>
               </div>
               {write && (

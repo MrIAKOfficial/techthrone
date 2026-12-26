@@ -8,6 +8,7 @@ import {
 import { generateInvoice, recordPayment } from "@/lib/domain/billing";
 import { deleteStaff, restoreStaff, upsertStaff } from "@/lib/domain/admin";
 import { customerRows } from "@/lib/domain/views";
+import { serviceHistory } from "@/lib/domain/derive";
 import { current, settingsOf } from "@/lib/snapshot";
 import { createWorld, type World } from "@/lib/testing/world";
 
@@ -43,6 +44,37 @@ describe("deleting customers", () => {
     expect(snap.audit.some((a) => a.data.action === "customer.delete")).toBe(
       true,
     );
+  });
+
+  it("archives a connected customer with no bills, keeping their service dates", async () => {
+    const w = await createWorld();
+    const { pkg } = await seed(w);
+    const { customer } = await w.value(createCustomer, {
+      name: "Running Customer",
+      whatsapp: "03007654321",
+      package_id: pkg.package_id,
+      activated_on: "2026-10-05",
+      expires_on: "2026-11-05",
+    });
+    const res = await w.value(deleteCustomer, {
+      customer_id: customer.customer_id,
+      reason: "terminated",
+    });
+    expect(res.mode).toBe("archived");
+    const snap = await w.snapshot();
+    const kept = snap.customers.find(
+      (r) => r.data.customer_id === customer.customer_id,
+    )!;
+    expect(kept.data.archived_on).not.toBe("");
+    expect(kept.data.activated_on).toBe("2026-10-05");
+    expect(kept.data.expires_on).toBe("2026-11-05");
+    const h = serviceHistory(kept.data, [], []);
+    expect(h).toMatchObject({
+      from: "2026-10-05",
+      to: "2026-11-05",
+      bills: 0,
+      paid: 0,
+    });
   });
 
   it("blocks while a bill is unpaid", async () => {

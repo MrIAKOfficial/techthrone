@@ -20,6 +20,32 @@ export const isOpenBill = (i: Pick<Invoice, "status" | "credit_activated_on">) =
 export const isDue = (i: Pick<Invoice, "status" | "credit_activated_on">) => i.status === "unpaid" && !!i.credit_activated_on;
 /** Old dues added by hand (an earlier balance), not a monthly bill. */
 export const isOldDues = (i: Pick<Invoice, "cost">) => !!i.cost;
+/**
+ * A customer's whole record with you: when their service ran (from paid or
+ * pay-later bills, and their own dates), how many bills, and what they paid.
+ */
+export function serviceHistory(
+  c: Pick<Customer, "customer_id" | "activated_on" | "expires_on">,
+  invoices: Pick<Invoice, "customer_id" | "status" | "period_from" | "period_to" | "credit_activated_on" | "cost">[],
+  payments: { customer_id: string; amount: number }[],
+) {
+  const mine = invoices.filter((i) => i.customer_id === c.customer_id && i.status !== "void");
+  const served = mine.filter((i) => !i.cost && (i.status === "paid" || !!i.credit_activated_on));
+  const starts = [c.activated_on, ...served.map((i) => i.period_from)].filter(Boolean).sort();
+  const ends = [c.expires_on, ...served.map((i) => i.period_to)].filter(Boolean).sort();
+  return {
+    from: starts[0] ?? "",
+    to: ends[ends.length - 1] ?? "",
+    bills: mine.length,
+    paid: payments.filter((p) => p.customer_id === c.customer_id).reduce((s, p) => s + p.amount, 0),
+  };
+}
+
+/** Anything worth keeping: service dates, bills or payments. Such customers are archived, never deleted. */
+export function hasHistory(c: Pick<Customer, "customer_id" | "activated_on" | "expires_on">, invoices: { customer_id: string }[], payments: { customer_id: string }[]) {
+  return !!(c.activated_on || c.expires_on) || invoices.some((i) => i.customer_id === c.customer_id) || payments.some((p) => p.customer_id === c.customer_id);
+}
+
 /** What is still owed on a bill: its amount less any part payments. */
 export const balanceOf = (i: Pick<Invoice, "amount" | "amount_paid">) => Math.max(0, i.amount - (i.amount_paid || 0));
 
