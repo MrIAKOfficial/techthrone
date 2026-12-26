@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { can } from "@/lib/auth/permissions";
 import { cycleLabel, packageStats } from "@/lib/domain/derive";
 import { formatMoney, formatPercent } from "@/lib/format";
@@ -161,14 +162,8 @@ export default async function PackagesPage() {
                 </header>
                 {/* auto-fill keeps every card a sensible width at any screen size */}
                 <ul className="grid gap-3 p-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,17rem),1fr))] sm:p-4">
-                  {co.rows.map(({ p, s, booked }) => (
-                    <PackageCard
-                      key={p.package_id}
-                      p={p}
-                      s={s}
-                      booked={booked}
-                      write={write}
-                    />
+                  {co.rows.map(({ p, s }) => (
+                    <PackageCard key={p.package_id} p={p} s={s} />
                   ))}
                 </ul>
               </section>
@@ -384,161 +379,67 @@ function Figure({
   );
 }
 
-function PackageCard({
-  p,
-  s,
-  booked,
-  write,
-}: {
-  p: Package;
-  s: Stats;
-  booked: Booked;
-  write: boolean;
-}) {
-  const margin = Math.max(0, Math.min(1, s.actualMargin ?? 0));
-  const mixed = s.minPrice !== s.maxPrice;
+function PackageCard({ p, s }: { p: Package; s: Stats }) {
+  const noBase = p.base_price <= 0;
   return (
-    <li
-      className={`flex min-w-0 flex-col rounded-xl border p-4 ${p.is_active ? "border-slate-200 bg-white" : "border-dashed border-slate-300 bg-slate-50"}`}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3
-            className="font-semibold leading-snug text-slate-900"
-            title={p.package_name}
-          >
-            {p.package_name}
-          </h3>
-          <p className="mt-0.5 text-xs text-slate-500">
-            {[p.speed, cycleLabel(p)].filter(Boolean).join(" · ")}
-          </p>
-        </div>
-        {!p.is_active && <Badge tone="gray">retired</Badge>}
-      </div>
-
-      <div className="mt-3">
-        <div className="flex flex-wrap items-baseline gap-x-1.5">
-          <span
-            className={`${mixed ? "text-xl" : "text-2xl"} font-bold tracking-tight text-slate-900 tabular-nums`}
-          >
-            {mixed
-              ? `${formatMoney(s.minPrice)} – ${formatMoney(s.maxPrice).replace(/^PKR\s*/, "")}`
-              : formatMoney(s.minPrice)}
-          </span>
-          <span className="text-xs text-slate-500">
-            {s.activeCount ? "customers pay" : "package price"}
-          </span>
-        </div>
-        {s.activeCount > 0 && (mixed || s.minPrice !== p.sell_price) && (
-          <p className="mt-0.5 text-xs text-slate-500">
-            Package price {formatMoney(p.sell_price)}
-            {mixed && <> · average {formatMoney(s.avgPrice)}</>}
-          </p>
-        )}
-      </div>
-
-      {p.base_price <= 0 && (
-        <p className="mt-2 rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-800">
-          Base price (what you pay the company) is not set, so the whole bill
-          counts as profit. Set it with Edit.
-        </p>
-      )}
-
-      <dl className="mt-3 grid grid-cols-3 divide-x divide-slate-200 rounded-lg border border-slate-200 text-center">
-        <div className="px-2 py-2">
-          <dt className="text-[11px] text-slate-500">You pay</dt>
-          <dd className="text-sm font-semibold whitespace-nowrap tabular-nums">
-            {formatMoney(p.base_price)}
-          </dd>
-        </div>
-        <div className="px-2 py-2">
-          <dt className="text-[11px] text-slate-500">
-            {mixed ? "Avg profit" : "Profit"}
-          </dt>
-          <dd
-            className={`text-sm font-semibold whitespace-nowrap tabular-nums ${s.avgProfit < 0 ? "text-red-600" : "text-emerald-700"}`}
-          >
-            {formatMoney(s.avgProfit)}
-          </dd>
-        </div>
-        <div className="px-2 py-2">
-          <dt className="text-[11px] text-slate-500">Margin</dt>
-          <dd className="text-sm font-semibold tabular-nums">
-            {formatPercent(s.actualMargin)}
-          </dd>
-        </div>
-      </dl>
-      <div
-        className="mt-2 h-1 overflow-hidden rounded-full bg-slate-100"
-        aria-hidden="true"
+    <li className="min-w-0">
+      <Link
+        href={`/packages/${encodeURIComponent(p.package_id)}`}
+        className={`group flex h-full flex-col rounded-xl border p-4 transition hover:border-brand-300 hover:shadow-md focus-visible:outline-2 focus-visible:outline-brand-600 ${p.is_active ? "border-slate-200 bg-white" : "border-dashed border-slate-300 bg-slate-50"}`}
       >
-        <div
-          className={`h-full rounded-full ${(s.actualMargin ?? 0) < 0 ? "bg-red-500" : "bg-brand-600"}`}
-          style={{ width: `${margin * 100}%` }}
-        />
-      </div>
-
-      {mixed && (
-        <ul className="mt-3 space-y-1 text-xs">
-          {s.tiers.slice(0, 5).map((t) => (
-            <li
-              key={t.price}
-              className="flex justify-between gap-2 tabular-nums text-slate-600"
-            >
-              <span>
-                {t.count} × {formatMoney(t.price)}
-              </span>
-              <span
-                className={
-                  t.price < p.base_price ? "text-red-600" : "text-emerald-700"
-                }
-              >
-                {formatMoney(Math.abs(t.price - p.base_price) * t.count)}{" "}
-                {t.price < p.base_price ? "loss" : "profit"}
-              </span>
-            </li>
-          ))}
-          {s.tiers.length > 5 && (
-            <li className="text-slate-400">
-              + {s.tiers.length - 5} more prices
-            </li>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="truncate font-semibold text-slate-900">
+              {p.package_name}
+            </h3>
+            <p className="mt-0.5 text-xs text-slate-500">
+              {[p.speed, cycleLabel(p)].filter(Boolean).join(" · ")}
+            </p>
+          </div>
+          {!p.is_active ? (
+            <Badge tone="gray">retired</Badge>
+          ) : (
+            noBase && <Badge tone="amber">base price not set</Badge>
           )}
-        </ul>
-      )}
-
-      <div className="mt-auto flex items-end justify-between gap-3 pt-4">
-        <div className="min-w-0 text-xs text-slate-500">
-          <div>
-            <span className="text-sm font-semibold text-slate-900 tabular-nums">
-              {s.activeCount}
-            </span>{" "}
-            active
-          </div>
-          <div>
-            <span className="font-semibold text-emerald-700 tabular-nums">
-              {formatMoney(s.monthlyProfit)}
-            </span>{" "}
-            profit / month
-          </div>
-          <div
-            title={`From ${booked.count} payment${booked.count === 1 ? "" : "s"} recorded this month (reversals taken off)`}
-          >
-            <span className="font-semibold text-slate-900 tabular-nums">
-              {formatMoney(booked.profit)}
-            </span>{" "}
-            booked this month
-          </div>
-          <div className="text-[11px] text-slate-400">{p.package_id}</div>
         </div>
-        {write && (
-          <PackageEditor
-            pkg={p}
-            label="Edit"
-            className="btn-secondary btn-sm shrink-0"
-          />
-        )}
-      </div>
-      {p.notes && <p className="mt-2 text-xs text-slate-500">{p.notes}</p>}
+
+        <div className="mt-4">
+          <div className="text-xs text-slate-500">Profit / month</div>
+          <div
+            className={`text-2xl font-bold tracking-tight tabular-nums ${s.monthlyProfit < 0 ? "text-red-600" : "text-emerald-700"}`}
+          >
+            {formatMoney(s.monthlyProfit)}
+          </div>
+        </div>
+
+        <dl className="mt-3 grid grid-cols-3 gap-2 border-t border-slate-100 pt-3 text-xs">
+          <div>
+            <dt className="text-slate-500">Active</dt>
+            <dd className="font-semibold text-slate-900 tabular-nums">
+              {s.activeCount}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-slate-500">Billing</dt>
+            <dd className="font-semibold whitespace-nowrap text-slate-900 tabular-nums">
+              {formatMoney(s.monthlyRevenue)}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-slate-500">You pay</dt>
+            <dd className="font-semibold whitespace-nowrap text-slate-900 tabular-nums">
+              {formatMoney(s.monthlyCost)}
+            </dd>
+          </div>
+        </dl>
+
+        <div className="mt-auto flex items-center justify-between pt-3 text-xs">
+          <span className="text-slate-400">{p.package_id}</span>
+          <span className="font-medium text-brand-700 group-hover:underline">
+            Details →
+          </span>
+        </div>
+      </Link>
     </li>
   );
 }
