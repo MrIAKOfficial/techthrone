@@ -12,7 +12,8 @@ import { PackageEditor } from "./PackageEditor";
 export const metadata = { title: "Packages" };
 
 type Stats = ReturnType<typeof packageStats>;
-type Row = { p: Package; s: Stats };
+type Booked = { count: number; amount: number; profit: number };
+type Row = { p: Package; s: Stats; booked: Booked };
 interface Totals {
   packages: number;
   active: number;
@@ -43,9 +44,27 @@ export default async function PackagesPage() {
     .map((c) => c.data)
     .filter((c) => !c.archived_on);
   const write = can(actor.role, "packages.write");
+  // Real money in this month, per package, as recorded on each payment
+  // (reversals are negative, so they cancel out).
+  const month = today.slice(0, 7);
+  const booked = new Map<string, Booked>();
+  for (const { data: pay } of snapshot.payments) {
+    if (!pay.paid_on.startsWith(month)) continue;
+    const b = booked.get(pay.package_id) ?? { count: 0, amount: 0, profit: 0 };
+    booked.set(pay.package_id, {
+      count: b.count + (pay.amount > 0 ? 1 : pay.amount < 0 ? -1 : 0),
+      amount: b.amount + pay.amount,
+      profit: b.profit + pay.profit_at_payment,
+    });
+  }
+  const bookedTotal = [...booked.values()].reduce(
+    (t, b) => ({ amount: t.amount + b.amount, profit: t.profit + b.profit }),
+    { amount: 0, profit: 0 },
+  );
   const rows: Row[] = snapshot.packages.map(({ data: p }) => ({
     p,
     s: packageStats(p, customers, today),
+    booked: booked.get(p.package_id) ?? { count: 0, amount: 0, profit: 0 },
   }));
 
   // Group by parent company; biggest company (by active customers) first.
@@ -142,8 +161,14 @@ export default async function PackagesPage() {
                 </header>
                 {/* auto-fill keeps every card a sensible width at any screen size */}
                 <ul className="grid gap-3 p-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,17rem),1fr))] sm:p-4">
-                  {co.rows.map(({ p, s }) => (
-                    <PackageCard key={p.package_id} p={p} s={s} write={write} />
+                  {co.rows.map(({ p, s, booked }) => (
+                    <PackageCard
+                      key={p.package_id}
+                      p={p}
+                      s={s}
+                      booked={booked}
+                      write={write}
+                    />
                   ))}
                 </ul>
               </section>
@@ -182,6 +207,18 @@ export default async function PackagesPage() {
                   tone={total.profit < 0 ? "loss" : "gain"}
                 />
               </dl>
+              <p className="border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-600">
+                Figures above use each customer&apos;s own price. Actually
+                received this month:{" "}
+                <span className="font-semibold text-slate-900 tabular-nums">
+                  {formatMoney(bookedTotal.amount)}
+                </span>{" "}
+                collected,{" "}
+                <span className="font-semibold text-emerald-700 tabular-nums">
+                  {formatMoney(bookedTotal.profit)}
+                </span>{" "}
+                profit booked (from recorded payments).
+              </p>
               {/* Phones: one block per company instead of a wide table. */}
               <ul className="divide-y divide-slate-100 md:hidden">
                 {[
@@ -350,13 +387,16 @@ function Figure({
 function PackageCard({
   p,
   s,
+  booked,
   write,
 }: {
   p: Package;
   s: Stats;
+  booked: Booked;
   write: boolean;
 }) {
-  const margin = Math.max(0, Math.min(1, s.margin ?? 0));
+  const margin = Math.max(0, Math.min(1, s.actualMargin ?? 0));
+  const mixed = s.minPrice !== s.maxPrice;
   return (
     <li
       className={`flex min-w-0 flex-col rounded-xl border p-4 ${p.is_active ? "border-slate-200 bg-white" : "border-dashed border-slate-300 bg-slate-50"}`}
@@ -376,12 +416,33 @@ function PackageCard({
         {!p.is_active && <Badge tone="gray">retired</Badge>}
       </div>
 
-      <div className="mt-3 flex items-baseline gap-1.5">
-        <span className="text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
-          {formatMoney(p.sell_price)}
-        </span>
-        <span className="text-xs text-slate-500">customer pays</span>
+      <div className="mt-3">
+        <div className="flex flex-wrap items-baseline gap-x-1.5">
+          <span
+            className={`${mixed ? "text-xl" : "text-2xl"} font-bold tracking-tight text-slate-900 tabular-nums`}
+          >
+            {mixed
+              ? `${formatMoney(s.minPrice)} – ${formatMoney(s.maxPrice).replace(/^PKR\s*/, "")}`
+              : formatMoney(s.minPrice)}
+          </span>
+          <span className="text-xs text-slate-500">
+            {s.activeCount ? "customers pay" : "package price"}
+          </span>
+        </div>
+        {s.activeCount > 0 && (mixed || s.minPrice !== p.sell_price) && (
+          <p className="mt-0.5 text-xs text-slate-500">
+            Package price {formatMoney(p.sell_price)}
+            {mixed && <> · average {formatMoney(s.avgPrice)}</>}
+          </p>
+        )}
       </div>
+
+      {p.base_price <= 0 && (
+        <p className="mt-2 rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-800">
+          Base price (what you pay the company) is not set, so the whole bill
+          counts as profit. Set it with Edit.
+        </p>
+      )}
 
       <dl className="mt-3 grid grid-cols-3 divide-x divide-slate-200 rounded-lg border border-slate-200 text-center">
         <div className="px-2 py-2">
@@ -391,17 +452,19 @@ function PackageCard({
           </dd>
         </div>
         <div className="px-2 py-2">
-          <dt className="text-[11px] text-slate-500">Profit</dt>
+          <dt className="text-[11px] text-slate-500">
+            {mixed ? "Avg profit" : "Profit"}
+          </dt>
           <dd
-            className={`text-sm font-semibold whitespace-nowrap tabular-nums ${s.profit < 0 ? "text-red-600" : "text-emerald-700"}`}
+            className={`text-sm font-semibold whitespace-nowrap tabular-nums ${s.avgProfit < 0 ? "text-red-600" : "text-emerald-700"}`}
           >
-            {formatMoney(s.profit)}
+            {formatMoney(s.avgProfit)}
           </dd>
         </div>
         <div className="px-2 py-2">
           <dt className="text-[11px] text-slate-500">Margin</dt>
           <dd className="text-sm font-semibold tabular-nums">
-            {formatPercent(s.margin)}
+            {formatPercent(s.actualMargin)}
           </dd>
         </div>
       </dl>
@@ -410,10 +473,38 @@ function PackageCard({
         aria-hidden="true"
       >
         <div
-          className={`h-full rounded-full ${(s.margin ?? 0) < 0 ? "bg-red-500" : "bg-brand-600"}`}
+          className={`h-full rounded-full ${(s.actualMargin ?? 0) < 0 ? "bg-red-500" : "bg-brand-600"}`}
           style={{ width: `${margin * 100}%` }}
         />
       </div>
+
+      {mixed && (
+        <ul className="mt-3 space-y-1 text-xs">
+          {s.tiers.slice(0, 5).map((t) => (
+            <li
+              key={t.price}
+              className="flex justify-between gap-2 tabular-nums text-slate-600"
+            >
+              <span>
+                {t.count} × {formatMoney(t.price)}
+              </span>
+              <span
+                className={
+                  t.price < p.base_price ? "text-red-600" : "text-emerald-700"
+                }
+              >
+                {formatMoney(Math.abs(t.price - p.base_price) * t.count)}{" "}
+                {t.price < p.base_price ? "loss" : "profit"}
+              </span>
+            </li>
+          ))}
+          {s.tiers.length > 5 && (
+            <li className="text-slate-400">
+              + {s.tiers.length - 5} more prices
+            </li>
+          )}
+        </ul>
+      )}
 
       <div className="mt-auto flex items-end justify-between gap-3 pt-4">
         <div className="min-w-0 text-xs text-slate-500">
@@ -428,6 +519,14 @@ function PackageCard({
               {formatMoney(s.monthlyProfit)}
             </span>{" "}
             profit / month
+          </div>
+          <div
+            title={`From ${booked.count} payment${booked.count === 1 ? "" : "s"} recorded this month (reversals taken off)`}
+          >
+            <span className="font-semibold text-slate-900 tabular-nums">
+              {formatMoney(booked.profit)}
+            </span>{" "}
+            booked this month
           </div>
           <div className="text-[11px] text-slate-400">{p.package_id}</div>
         </div>

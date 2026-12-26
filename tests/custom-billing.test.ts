@@ -181,3 +181,39 @@ describe("bills for earlier dates", () => {
     ).rejects.toMatchObject({ code: "invalid" });
   });
 });
+
+describe("package figures use real customer prices", () => {
+  it("averages, ranges and tiers come from what each customer pays", async () => {
+    const { packageStats } = await import("@/lib/domain/derive");
+    const pkg = {
+      package_id: "PKG-1",
+      package_name: "Plus",
+      speed: "6Mbps",
+      base_price: 700,
+      sell_price: 1500,
+      duration_days: 30,
+      is_active: true,
+      parent_company: "X",
+    } as unknown as Parameters<typeof packageStats>[0];
+    const cust = (id: string, monthly_price: number) =>
+      ({
+        customer_id: id,
+        package_id: "PKG-1",
+        account_status: "active",
+        activated_on: "2026-12-01",
+        expires_on: "2027-01-20",
+        monthly_price,
+        archived_on: "",
+      }) as unknown as Parameters<typeof packageStats>[1][number];
+    const s = packageStats(
+      pkg,
+      [cust("a", 1000), cust("b", 1200), cust("c", 1200), cust("d", 0)],
+      "2026-12-26",
+    );
+    expect(s.activeCount).toBe(4);
+    expect([s.minPrice, s.maxPrice, s.avgPrice]).toEqual([1000, 1500, 1225]);
+    expect(s.avgProfit).toBe(525);
+    expect(s.monthlyProfit).toBe(1000 + 1200 + 1200 + 1500 - 4 * 700);
+    expect(s.tiers[0]).toEqual({ price: 1200, count: 2 });
+  });
+});

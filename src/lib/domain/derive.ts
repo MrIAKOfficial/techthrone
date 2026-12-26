@@ -153,9 +153,19 @@ export function expiryLabel(d: number | null): string {
 }
 
 export interface PackageStats {
+  /** Package list price minus base price (what a customer without their own price earns you). */
   profit: number;
   margin: number | null;
   activeCount: number;
+  /** What active customers actually pay per bill: lowest, highest, average. Package price when nobody is active. */
+  minPrice: number;
+  maxPrice: number;
+  avgPrice: number;
+  /** Average real profit per active customer, and the real margin across them. */
+  avgProfit: number;
+  actualMargin: number | null;
+  /** How many active customers pay each price, most common first. */
+  tiers: { price: number; count: number }[];
   monthlyProfit: number;
   monthlyRevenue: number;
   monthlyCost: number;
@@ -170,11 +180,21 @@ export function packageStats(pkg: Package, customers: Customer[], today: IsoDate
   const live = customers.filter((c) => c.package_id === pkg.package_id && isLive(c, today));
   const activeCount = live.length;
   // Customers on their own price bill that, not the package price.
-  const billed = live.reduce((sum, c) => sum + ((c.monthly_price ?? 0) > 0 ? c.monthly_price : pkg.sell_price), 0);
+  const prices = live.map((c) => ((c.monthly_price ?? 0) > 0 ? c.monthly_price : pkg.sell_price));
+  const billed = prices.reduce((sum, p) => sum + p, 0);
+  const counts = new Map<number, number>();
+  for (const p of prices) counts.set(p, (counts.get(p) ?? 0) + 1);
+  const avgPrice = activeCount ? billed / activeCount : pkg.sell_price;
   return {
     profit,
     margin: pkg.sell_price > 0 ? profit / pkg.sell_price : null,
     activeCount,
+    minPrice: activeCount ? Math.min(...prices) : pkg.sell_price,
+    maxPrice: activeCount ? Math.max(...prices) : pkg.sell_price,
+    avgPrice: Math.round(avgPrice),
+    avgProfit: Math.round(avgPrice - pkg.base_price),
+    actualMargin: avgPrice > 0 ? (avgPrice - pkg.base_price) / avgPrice : null,
+    tiers: [...counts.entries()].map(([price, count]) => ({ price, count })).sort((a, b) => b.count - a.count || a.price - b.price),
     monthlyProfit: Math.round(perMonth(billed - activeCount * pkg.base_price, pkg)),
     monthlyRevenue: Math.round(perMonth(billed, pkg)),
     monthlyCost: Math.round(activeCount * perMonth(pkg.base_price, pkg)),
