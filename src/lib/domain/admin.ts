@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { parseAccounts, serialiseAccounts } from "@/lib/billing/accounts";
+import { canEditRights, effectivePermissions, grantable, overridesFor, PERMISSIONS, PERMISSION_INFO, type Actor, type Permission } from "@/lib/auth/permissions";
 import { normaliseWhatsapp } from "@/lib/format";
 import type { Operation } from "@/lib/pipeline/execute";
-import { conflict, invalid, notFound } from "@/lib/pipeline/errors";
+import { conflict, forbidden, invalid, notFound } from "@/lib/pipeline/errors";
 import { EXPENSE_CATEGORIES, ROLES, SETTING_DEFAULTS, STAFF_STATUSES, type Expense, type StaffMember } from "@/lib/schema";
 import { findRow } from "@/lib/snapshot";
 import { todayIn } from "@/lib/time";
@@ -78,7 +79,21 @@ const staffInput = z.object({
   role: z.enum(ROLES),
   status: z.enum(STAFF_STATUSES),
   notes: optionalText(300),
+  /** The full set of rights wanted. Left out: role defaults for new staff, unchanged (or reset on a role change) for existing staff. */
+  rights: z.array(z.enum(PERMISSIONS)).optional(),
 });
+
+/** Turn a wanted set of rights into the stored differences, refusing what the editor may not hand out. */
+function rightsText(editor: Actor, role: StaffMember["role"], current: string, wanted: readonly Permission[]): string {
+  if (role === "owner") return "";
+  const before = effectivePermissions(role, current);
+  const want = new Set(wanted);
+  const may = grantable(editor);
+  for (const p of PERMISSIONS) {
+    if (want.has(p) !== before.has(p) && !may.has(p)) throw forbidden(`You cannot change "${PERMISSION_INFO[p].label}".`);
+  }
+  return overridesFor(role, want);
+}
 
 export const upsertStaff: Operation<z.infer<typeof staffInput>, { staff: StaffMember }> = {
   name: "staff.upsert",
@@ -100,17 +115,47 @@ export const upsertStaff: Operation<z.infer<typeof staffInput>, { staff: StaffMe
       const losesOwner = row.data.role === "owner" && row.data.status === "active" && (input.role !== "owner" || input.status !== "active");
       if (losesOwner && activeOwners.length <= 1) throw invalid("This is the last active owner. Add another owner first.");
       if (row.data.staff_id === actor.staffId && input.status !== "active") throw invalid("You cannot disable your own account.");
-      const next = tx.update("staff", row, { ...row.data, ...input, staff_id: row.data.staff_id });
+      const { rights, ...fields } = input;
+      // A new role starts from that role's rights unless specific rights were chosen.
+      const base = input.role === row.data.role ? row.data.permissions : "";
+      const permissions = rights ? rightsText(actor, input.role, base, rights) : base;
+      const next = tx.update("staff", row, { ...row.data, ...fields, permissions, staff_id: row.data.staff_id });
       tx.audit({ action: "staff.update", targetType: "staff", targetId: row.data.staff_id, before: row.data, after: next });
       return { staff: next };
     }
-    const staff = tx.insert("staff", { ...input, staff_id: tx.nextId("staff"), added_on: todayIn(tz, now), archived_on: "" });
+    const { rights, ...fields } = input;
+    const permissions = rights ? rightsText(actor, input.role, "", rights) : "";
+    const staff = tx.insert("staff", { ...fields, permissions, staff_id: tx.nextId("staff"), added_on: todayIn(tz, now), archived_on: "" });
     tx.audit({ action: "staff.create", targetType: "staff", targetId: staff.staff_id, after: staff });
     return { staff };
   },
   recover({ snapshot, input, requestId }) {
     const row = snapshot.staff.find((s) => s.data.request_id === requestId) ?? snapshot.staff.find((s) => s.data.email === input.email);
     return { staff: row!.data };
+  },
+};
+
+const rightsInput = z.object({ staff_id: z.string().trim().min(1), rights: z.array(z.enum(PERMISSIONS)) });
+
+/** Allow or disallow individual rights for one staff member. */
+export const setStaffRights: Operation<z.infer<typeof rightsInput>, { staff: StaffMember }> = {
+  name: "staff.rights",
+  permission: "staff.rights",
+  input: rightsInput,
+  plan({ input, snapshot, tx, actor }) {
+    const row = findRow(snapshot.staff, "staff_id", input.staff_id);
+    if (!row || row.data.archived_on) throw notFound(`Staff ${input.staff_id} not found.`);
+    if (!canEditRights(actor, row.data)) {
+      throw forbidden(row.data.staff_id === actor.staffId ? "You cannot change your own rights." : row.data.role === "owner" ? "Owners always have every right." : "Only the owner can change a manager's rights.");
+    }
+    const permissions = rightsText(actor, row.data.role, row.data.permissions, input.rights);
+    if (permissions === row.data.permissions) return { staff: row.data };
+    const next = tx.update("staff", row, { ...row.data, permissions });
+    tx.audit({ action: "staff.rights", targetType: "staff", targetId: row.data.staff_id, before: row.data, after: next });
+    return { staff: next };
+  },
+  recover({ snapshot, input }) {
+    return { staff: findRow(snapshot.staff, "staff_id", input.staff_id)!.data };
   },
 };
 

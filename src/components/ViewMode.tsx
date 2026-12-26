@@ -45,9 +45,7 @@ export function useViewMode(
 }
 
 const ICONS: Record<ViewMode, ReactNode> = {
-  cards: (
-    <path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" />
-  ),
+  cards: <path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" />,
   list: <path d="M4 6h16M4 12h16M4 18h16" />,
 };
 

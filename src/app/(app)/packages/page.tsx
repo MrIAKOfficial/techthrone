@@ -46,7 +46,7 @@ export default async function PackagesPage() {
   const customers = snapshot.customers
     .map((c) => c.data)
     .filter((c) => !c.archived_on);
-  const write = can(actor.role, "packages.write");
+  const write = can(actor, "packages.write");
   // Real money in this month, per package, as recorded on each payment
   // (reversals are negative, so they cancel out).
   const month = today.slice(0, 7);

@@ -43,7 +43,7 @@ export default async function Dashboard({
   const attention = needsAttention(live.customers, data.invoices, today);
   const currency = settings.currency;
   const money = (n: number) => formatMoney(n, currency);
-  const showMoney = can(actor.role, "reports.read");
+  const showMoney = can(actor, "reports.read");
 
   const f = resolveFilters(params, today, earliestDate(data));
   const a = showMoney ? analytics(data, f) : null;

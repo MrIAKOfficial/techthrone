@@ -215,6 +215,8 @@ export const Staff = table({
     // Columns added later go after request_id: data is addressed by position.
     /** Set when a former staff member with recorded work is archived: hidden, cannot sign in. */
     archived_on: col.date(),
+    /** Rights changed from the role's defaults, e.g. "+payments.reverse,-invoices.void". */
+    permissions: col.text(),
   },
 });
 

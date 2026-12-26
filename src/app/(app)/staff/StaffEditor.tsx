@@ -5,24 +5,61 @@ import { useState } from "react";
 import { upsertStaffAction } from "@/app/actions";
 import { FormError, Modal } from "@/components/Modal";
 import { formToObject, useAction } from "@/components/hooks";
-import { ROLES, STAFF_STATUSES, type StaffMember } from "@/lib/schema";
+import {
+  effectivePermissions,
+  ROLE_PERMISSIONS,
+  type Permission,
+} from "@/lib/auth/permissions";
+import {
+  ROLES,
+  STAFF_STATUSES,
+  type Role,
+  type StaffMember,
+} from "@/lib/schema";
+import { RightsPicker } from "./Rights";
 import { ROLE_INFO } from "./roles";
 
 export function StaffEditor({
   staff,
   label,
   className,
+  editable,
 }: {
   staff?: StaffMember;
   label: string;
   className: string;
+  /** Rights this editor may hand out. */
+  editable: Permission[];
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const startRole: Role = staff?.role ?? "collector";
+  const [role, setRole] = useState<Role>(startRole);
+  const [rights, setRights] = useState<Set<Permission>>(
+    () => new Set(effectivePermissions(startRole, staff?.permissions)),
+  );
+  const pickRole = (r: Role) => {
+    setRole(r);
+    // A different role starts from its own usual rights.
+    setRights(
+      new Set(
+        r === startRole
+          ? effectivePermissions(r, staff?.permissions)
+          : ROLE_PERMISSIONS[r],
+      ),
+    );
+  };
   const { run, pending, error } = useAction(upsertStaffAction);
   return (
     <>
-      <button type="button" className={className} onClick={() => setOpen(true)}>
+      <button
+        type="button"
+        className={className}
+        onClick={() => {
+          pickRole(startRole);
+          setOpen(true);
+        }}
+      >
         {label}
       </button>
       <Modal
@@ -38,6 +75,7 @@ export function StaffEditor({
               {
                 ...formToObject(e.currentTarget),
                 staff_id: staff?.staff_id ?? "",
+                ...(role === "owner" ? {} : { rights: [...rights] }),
               },
               () => {
                 setOpen(false);
@@ -89,7 +127,8 @@ export function StaffEditor({
                     type="radio"
                     name="role"
                     value={r}
-                    defaultChecked={(staff?.role ?? "collector") === r}
+                    checked={role === r}
+                    onChange={() => pickRole(r)}
                     className="mt-0.5 h-4 w-4"
                   />
                   <span>
@@ -102,6 +141,22 @@ export function StaffEditor({
               ))}
             </div>
           </fieldset>
+          {role !== "owner" && (
+            <details className="rounded-xl border border-slate-200 px-3 py-2 [&[open]>summary]:mb-2">
+              <summary className="cursor-pointer text-sm font-semibold text-slate-700">
+                Rights{" "}
+                <span className="font-normal text-slate-500">
+                  (optional: allow or take away individual rights)
+                </span>
+              </summary>
+              <RightsPicker
+                role={role}
+                value={rights}
+                onChange={setRights}
+                editable={new Set(editable)}
+              />
+            </details>
+          )}
           <div>
             <label className="label" htmlFor="status">
               Access

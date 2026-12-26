@@ -341,7 +341,7 @@ export const recordPayment: Operation<z.infer<typeof recordInput>, RecordResult>
     // Part of an open bill: the service starts and the rest becomes dues — that is credit.
     const wasOpen = !invoice.credit_activated_on;
     const converts = !settles && wasOpen;
-    if (converts && !can(actor.role, "credit.grant")) {
+    if (converts && !can(actor, "credit.grant")) {
       throw forbidden(`Only an owner or manager can accept part payment. The bill is ${balance.toLocaleString("en-US")}.`);
     }
     // The bill's package cost is booked across its payments in proportion; the last one takes the rest.

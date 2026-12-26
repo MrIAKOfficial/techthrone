@@ -25,7 +25,7 @@ export default async function PackagePage({
   )?.data;
   if (!p) notFound();
   const today = todayIn(businessTz());
-  const write = can(actor.role, "packages.write");
+  const write = can(actor, "packages.write");
 
   const customers = snapshot.customers
     .map((c) => c.data)

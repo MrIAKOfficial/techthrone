@@ -121,7 +121,7 @@ export default async function ExpensesPage({
       : d === addDays(today, -1)
         ? "Yesterday"
         : formatDate(d);
-  const write = can(actor.role, "expenses.write");
+  const write = can(actor, "expenses.write");
 
   return (
     <>

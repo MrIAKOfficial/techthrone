@@ -42,7 +42,7 @@ export default async function DataPage() {
   const snapshot = await getSnapshot();
   const tz = businessTz();
   const today = todayIn(tz);
-  const canImport = can(actor.role, "import");
+  const canImport = can(actor, "import");
 
   const joined = customerRows(
     snapshot,
@@ -94,7 +94,7 @@ export default async function DataPage() {
       snapshot.packages.map((r) => r.data),
     ),
   ];
-  if (can(actor.role, "payments.read")) {
+  if (can(actor, "payments.read")) {
     // Bill tokens are capability secrets: never exported.
     sets.push(
       raw(
@@ -114,7 +114,7 @@ export default async function DataPage() {
       ),
     );
   }
-  if (can(actor.role, "expenses.read"))
+  if (can(actor, "expenses.read"))
     sets.push(
       raw(
         "expenses",

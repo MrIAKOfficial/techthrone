@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { can } from "@/lib/auth/permissions";
+import { actorFromStaff, can } from "@/lib/auth/permissions";
 import { pushEnv } from "@/lib/env";
 import { sendAll } from "@/lib/notify/push";
 import { buildReminder, SLOTS, type Slot } from "@/lib/notify/reminders";
@@ -38,7 +38,7 @@ export async function GET(req: NextRequest) {
     const result = await sendAll(getKv(), { publicKey: env.NEXT_PUBLIC_VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY, subject: env.VAPID_SUBJECT }, (staffId) => {
       const person = staff.get(staffId);
       if (!person || person.status !== "active") return null;
-      return can(person.role, "reports.read") ? withMoney : withoutMoney;
+      return can(actorFromStaff(person), "reports.read") ? withMoney : withoutMoney;
     });
     console.info("[cron] reminder", slot, result);
     return NextResponse.json({ ok: true, slot, ...result });

@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { can } from "@/lib/auth/permissions";
-import { deleteStaff, recordExpense, restoreStaff, reverseExpense, updateSettings, upsertStaff } from "@/lib/domain/admin";
+import { deleteStaff, recordExpense, restoreStaff, reverseExpense, updateSettings, setStaffRights,
+  upsertStaff } from "@/lib/domain/admin";
 import { activateOnCredit, addOldDues, generateInvoice, recordPayment, reversePayment, voidInvoice } from "@/lib/domain/billing";
 import { createCustomer, deleteCustomer, restoreCustomer, setCustomerStatus, updateCustomer } from "@/lib/domain/customers";
 import { MAX_IMPORT_BYTES, commitImport, planImport, rollbackImport, type ImportPlan } from "@/lib/domain/imports";
@@ -47,6 +48,7 @@ export const reversePaymentAction = async (rid: string, input: unknown) => run(r
 export const recordExpenseAction = async (rid: string, input: unknown) => run(recordExpense, rid, input);
 export const reverseExpenseAction = async (rid: string, input: unknown) => run(reverseExpense, rid, input);
 export const upsertStaffAction = async (rid: string, input: unknown) => run(upsertStaff, rid, input);
+export const setStaffRightsAction = async (rid: string, input: unknown) => run(setStaffRights, rid, input);
 export const deleteStaffAction = async (rid: string, input: unknown) => run(deleteStaff, rid, input);
 export const restoreStaffAction = async (rid: string, input: unknown) => run(restoreStaff, rid, input);
 export const deleteCustomerAction = async (rid: string, input: unknown) => run(deleteCustomer, rid, input);
@@ -102,7 +104,7 @@ export async function sendBillAction(
 
 export async function previewImportAction(csv: string): Promise<ActionResult<ImportPlan>> {
   const actor = await getActor();
-  if (!actor || !can(actor.role, "import")) return { ok: false, error: "You do not have permission to import." };
+  if (!actor || !can(actor, "import")) return { ok: false, error: "You do not have permission to import." };
   if (csv.length > MAX_IMPORT_BYTES) return { ok: false, error: "File is too large (900 KB max) — split it into parts." };
   try {
     const plan = planImport(csv, await getSnapshot(), todayIn(businessTz(), new Date()));
@@ -155,7 +157,7 @@ export async function testPushAction(): Promise<ActionResult<{ sent: number }>> 
     invoices: snapshot.invoices.map((r) => r.data),
     expenses: snapshot.expenses.map((r) => r.data),
   };
-  const msg = buildReminder("morning", data, todayIn(businessTz()), { showMoney: can(actor.role, "reports.read"), currency: settings.currency, brand: settings.brand_name });
+  const msg = buildReminder("morning", data, todayIn(businessTz()), { showMoney: can(actor, "reports.read"), currency: settings.currency, brand: settings.brand_name });
   const res = await sendAll(
     getKv(),
     { publicKey: env.NEXT_PUBLIC_VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY, subject: env.VAPID_SUBJECT },

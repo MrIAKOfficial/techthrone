@@ -170,7 +170,7 @@ export default async function PaymentsPage({
       : d === addDays(today, -1)
         ? "Yesterday"
         : formatDate(d);
-  const canReverse = can(actor.role, "payments.reverse");
+  const canReverse = can(actor, "payments.reverse");
   const areas = [
     ...new Set(snapshot.customers.map((c) => c.data.area).filter(Boolean)),
   ].sort();

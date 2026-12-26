@@ -27,7 +27,10 @@ export default async function AppLayout({
 }) {
   const actor = await requireActor();
   const settings = settingsOf(await getSnapshot());
-  const items = ITEMS.filter((i) => can(actor.role, i.perm));
+  const items = ITEMS.filter(
+    (i) =>
+      can(actor, i.perm) || (i.href === "/staff" && can(actor, "staff.rights")),
+  );
   return (
     <div className="min-h-dvh lg:pl-64">
       <Sidebar

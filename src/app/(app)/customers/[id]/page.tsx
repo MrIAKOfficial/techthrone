@@ -51,7 +51,7 @@ export default async function CustomerPage({
   const reversed = new Set(
     payments.map((p) => p.reverses_payment_id).filter(Boolean),
   );
-  const canPayments = can(actor.role, "payments.read");
+  const canPayments = can(actor, "payments.read");
   const paidTotal = payments.reduce((sum, p) => sum + p.amount, 0);
   const lastPaid = payments.find(
     (p) => p.amount > 0 && !reversed.has(p.payment_id),
@@ -73,10 +73,10 @@ export default async function CustomerPage({
       : row.account_status === "suspended"
         ? "amber"
         : "gray";
-  const canVoid = can(actor.role, "invoices.void");
-  const canReverse = can(actor.role, "payments.reverse");
+  const canVoid = can(actor, "invoices.void");
+  const canReverse = can(actor, "payments.reverse");
 
-  const canWrite = can(actor.role, "customers.write");
+  const canWrite = can(actor, "customers.write");
   const archived = !!row.archived_on;
   const openBill = invoices.find((i) => i.status === "unpaid");
   const keepHistory = hasHistory(row, invoices, payments);
@@ -173,14 +173,12 @@ export default async function CustomerPage({
           <div className="mt-4 border-t border-slate-100 pt-4">
             <CustomerActions
               today={today}
-              remindUrl={
-                can(actor.role, "invoices.generate") ? row.remind_url : ""
-              }
+              remindUrl={can(actor, "invoices.generate") ? row.remind_url : ""}
               perms={{
-                bill: can(actor.role, "invoices.generate"),
-                pay: can(actor.role, "payments.record"),
-                write: can(actor.role, "customers.write"),
-                credit: can(actor.role, "credit.grant"),
+                bill: can(actor, "invoices.generate"),
+                pay: can(actor, "payments.record"),
+                write: can(actor, "customers.write"),
+                credit: can(actor, "credit.grant"),
               }}
               customer={dialogCustomer(row)}
             />

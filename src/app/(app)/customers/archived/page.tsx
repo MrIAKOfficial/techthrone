@@ -14,7 +14,7 @@ export const metadata = { title: "Archived customers" };
 export default async function ArchivedCustomersPage() {
   const actor = await requireActor("customers.read");
   const snapshot = await getSnapshot();
-  const write = can(actor.role, "customers.write");
+  const write = can(actor, "customers.write");
   const invoices = snapshot.invoices.map((i) => i.data);
   const payments = snapshot.payments.map((p) => p.data);
   const pkgs = new Map(

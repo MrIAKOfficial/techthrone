@@ -1,12 +1,21 @@
 import { deleteStaffAction, restoreStaffAction } from "@/app/actions";
 import { ReasonButton } from "@/components/ReasonButton";
-import { ROLE_PERMISSIONS, type Permission } from "@/lib/auth/permissions";
+import { redirect } from "next/navigation";
+import {
+  can,
+  canEditRights,
+  effectivePermissions,
+  grantable,
+  ROLE_PERMISSIONS,
+  type Permission,
+} from "@/lib/auth/permissions";
 import { ROLES, type Role } from "@/lib/schema";
 import { requireActor } from "@/lib/server/actor";
 import { getSnapshot } from "@/lib/server/read";
 import { formatDate } from "@/lib/time";
 import { Badge, Card, PageHeader, Stat } from "@/components/ui";
 import { ROLE_INFO } from "./roles";
+import { RightsButton } from "./Rights";
 import { StaffEditor } from "./StaffEditor";
 
 export const metadata = { title: "Staff" };
@@ -23,6 +32,7 @@ const ABILITIES: [string, Permission][] = [
   ["Add expenses", "expenses.write"],
   ["See profit and reports", "reports.read"],
   ["Import customers", "import"],
+  ["Change rights of collectors and viewers", "staff.rights"],
   ["Manage staff", "staff.manage"],
   ["Change settings", "settings.manage"],
 ];
@@ -35,7 +45,10 @@ const ROLE_TONE: Record<Role, "blue" | "green" | "amber" | "slate"> = {
 };
 
 export default async function StaffPage() {
-  const actor = await requireActor("staff.manage");
+  const actor = await requireActor();
+  const manage = can(actor, "staff.manage");
+  if (!manage && !can(actor, "staff.rights")) redirect("/?denied=1");
+  const editable = [...grantable(actor)];
   const snapshot = await getSnapshot();
   const all = snapshot.staff.map((s) => s.data);
   const archivedStaff = all.filter((s) => s.archived_on);
@@ -61,7 +74,15 @@ export default async function StaffPage() {
       <PageHeader
         title="Staff"
         subtitle="Only active Google accounts listed here can sign in"
-        actions={<StaffEditor label="+ Add staff" className="btn-primary" />}
+        actions={
+          manage && (
+            <StaffEditor
+              label="+ Add staff"
+              className="btn-primary"
+              editable={editable}
+            />
+          )
+        }
       />
 
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -121,6 +142,9 @@ export default async function StaffPage() {
                         {ROLE_INFO[s.role].label}
                       </Badge>
                       {off && <Badge tone="gray">disabled</Badge>}
+                      {s.role !== "owner" && s.permissions && (
+                        <Badge tone="blue">custom rights</Badge>
+                      )}
                     </div>
                     <div className="truncate text-xs text-slate-500">
                       {s.email}
@@ -131,12 +155,26 @@ export default async function StaffPage() {
                     </div>
                   </div>
                   <div className="flex shrink-0 flex-col gap-1.5 sm:flex-row">
-                    <StaffEditor
-                      staff={s}
-                      label="Edit"
-                      className="btn-secondary btn-sm"
-                    />
-                    {!me && (
+                    {canEditRights(actor, s) && (
+                      <RightsButton
+                        staffId={s.staff_id}
+                        name={s.name || s.email}
+                        role={s.role}
+                        current={[
+                          ...effectivePermissions(s.role, s.permissions),
+                        ]}
+                        editable={editable}
+                      />
+                    )}
+                    {manage && (
+                      <StaffEditor
+                        staff={s}
+                        label="Edit"
+                        className="btn-secondary btn-sm"
+                        editable={editable}
+                      />
+                    )}
+                    {manage && !me && (
                       <ReasonButton
                         action={deleteStaffAction}
                         payload={{ staff_id: s.staff_id }}
@@ -207,7 +245,11 @@ export default async function StaffPage() {
               </tbody>
             </table>
           </Card>
-          {archivedStaff.length > 0 && (
+          <p className="mt-2 text-xs text-slate-500">
+            These are each role&apos;s usual rights. Use <strong>Rights</strong>{" "}
+            on a person to allow or take away individual rights for them.
+          </p>
+          {manage && archivedStaff.length > 0 && (
             <div className="mt-5">
               <h2 className="section-title">Archived staff</h2>
               <ul className="card divide-y divide-slate-100">

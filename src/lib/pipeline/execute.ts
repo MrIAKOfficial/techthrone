@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import { can, type Actor, type Permission } from "@/lib/auth/permissions";
+import { can, type Actor, type Permission, actorFromStaff } from "@/lib/auth/permissions";
 import { REQUEST_ID_RE } from "@/lib/ids";
 import type { KvStore } from "@/lib/kv/store";
 import { isDefiniteRejection, type SheetsClient } from "@/lib/sheets/client";
@@ -81,7 +81,7 @@ export async function executeWrite<I, R>(deps: PipelineDeps, req: WriteRequest<I
   const { operation, actor, requestId } = req;
 
   if (!REQUEST_ID_RE.test(requestId)) throw invalid("Missing or malformed request id.");
-  if (!can(actor.role, operation.permission)) throw forbidden();
+  if (!can(actor, operation.permission)) throw forbidden();
 
   const parsed = operation.input.safeParse(req.input);
   if (!parsed.success) {
@@ -123,7 +123,7 @@ export async function executeWrite<I, R>(deps: PipelineDeps, req: WriteRequest<I
     // Re-resolve the actor against the fresh Staff tab: a disabled or demoted
     // account loses its rights immediately, whatever its session says.
     const freshActor = resolveFreshActor(snapshot, actor);
-    if (!can(freshActor.role, operation.permission)) throw forbidden();
+    if (!can(freshActor, operation.permission)) throw forbidden();
 
     const store = async (result: R) => {
       const value: StoredResult = { op: operation.name, actor: freshActor.staffId, result, at: new Date().toISOString() };
@@ -184,5 +184,5 @@ function resolveFreshActor(snapshot: Snapshot, actor: Actor): Actor {
   if (actor.role === "system") return actor;
   const row = snapshot.staff.find((s) => s.data.staff_id === actor.staffId || s.data.email.toLowerCase() === actor.email.toLowerCase());
   if (!row || row.data.status !== "active") throw forbidden("Your account is not active.");
-  return { staffId: row.data.staff_id, email: row.data.email, name: row.data.name, role: row.data.role };
+  return actorFromStaff(row.data);
 }

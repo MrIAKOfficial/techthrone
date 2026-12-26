@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
-import { can, type Actor, type Permission } from "@/lib/auth/permissions";
+import { actorFromStaff, can, type Actor, type Permission } from "@/lib/auth/permissions";
 import { SESSION_COOKIE, verifySession } from "@/lib/auth/session";
 import { sessionEnv } from "@/lib/env";
 import { getSnapshot } from "./read";
@@ -14,13 +14,13 @@ export const getActor = cache(async (): Promise<Actor | null> => {
   const snapshot = await getSnapshot();
   const row = snapshot.staff.find((s) => s.data.email.toLowerCase() === session.e);
   if (!row || row.data.status !== "active") return null;
-  return { staffId: row.data.staff_id, email: row.data.email, name: row.data.name || row.data.email, role: row.data.role };
+  return actorFromStaff(row.data);
 });
 
 /** For pages: redirect to sign-in when signed out, to / when lacking permission. */
 export async function requireActor(permission?: Permission): Promise<Actor> {
   const actor = await getActor();
   if (!actor) redirect("/signin");
-  if (permission && !can(actor.role, permission)) redirect("/?denied=1");
+  if (permission && !can(actor, permission)) redirect("/?denied=1");
   return actor;
 }

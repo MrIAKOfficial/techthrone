@@ -41,7 +41,7 @@ export default async function CustomersPage() {
       days_left: r.days_left,
       expiry_label: r.expiry_label,
       dues_amount: r.dues_amount,
-      remind_url: can(actor.role, "invoices.generate") ? r.remind_url : "",
+      remind_url: can(actor, "invoices.generate") ? r.remind_url : "",
       attention: attention.get(r.customer_id) ?? null,
     }),
   );
@@ -71,7 +71,7 @@ export default async function CustomersPage() {
           </>
         }
         actions={
-          can(actor.role, "customers.write") && (
+          can(actor, "customers.write") && (
             <Link href="/customers/new" className="btn-primary">
               + Add customer
             </Link>
@@ -83,10 +83,10 @@ export default async function CustomersPage() {
           rows={rows}
           today={today}
           perms={{
-            write: can(actor.role, "customers.write"),
-            bill: can(actor.role, "invoices.generate"),
-            pay: can(actor.role, "payments.record"),
-            credit: can(actor.role, "credit.grant"),
+            write: can(actor, "customers.write"),
+            bill: can(actor, "invoices.generate"),
+            pay: can(actor, "payments.record"),
+            credit: can(actor, "credit.grant"),
           }}
         />
       </Suspense>
