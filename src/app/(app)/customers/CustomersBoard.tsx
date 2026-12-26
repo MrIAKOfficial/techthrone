@@ -5,15 +5,9 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { Badge, type Tone } from "@/components/ui";
 import { inChip } from "@/lib/domain/derive";
-import { displayWhatsapp, formatMoney } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
 import { formatDate } from "@/lib/time";
-import {
-  CreditDialog,
-  PaymentDialog,
-  SendBillDialog,
-  StatusDialog,
-  type DialogCustomer,
-} from "./dialogs";
+import { PaymentDialog, SendBillDialog, type DialogCustomer } from "./dialogs";
 
 export interface BoardRow extends DialogCustomer {
   area: string;
@@ -101,7 +95,7 @@ export function CustomersBoard({
     : "attention";
   const [q, setQ] = useState(params.get("q") ?? "");
   const [dialog, setDialog] = useState<{
-    kind: "bill" | "pay" | "status" | "credit";
+    kind: "bill" | "pay";
     row: BoardRow;
   } | null>(null);
 
@@ -198,147 +192,82 @@ export function CustomersBoard({
   const canBill = (r: BoardRow) =>
     perms.bill && r.account_status !== "cancelled";
   const canPay = (r: BoardRow) => perms.pay && r.account_status !== "cancelled";
-  const canCredit = (r: BoardRow) =>
-    perms.credit && r.account_status !== "cancelled";
   const detailHref = (r: BoardRow) =>
     `/customers/${encodeURIComponent(r.customer_id)}`;
 
-  /** Desktop table: the three daily jobs as buttons, the rest in a "More" menu. */
-  const actions = (r: BoardRow) => (
-    <div className="flex items-center gap-1.5">
-      {canBill(r) && (
-        <button
-          className="btn-primary btn-sm whitespace-nowrap"
-          onClick={() => setDialog({ kind: "bill", row: r })}
-        >
-          Send bill
-        </button>
-      )}
-      {canPay(r) && (
-        <button
-          className="btn-secondary btn-sm whitespace-nowrap"
-          onClick={() => setDialog({ kind: "pay", row: r })}
-        >
-          Got payment
-        </button>
-      )}
-      {r.remind_url && (
-        <a
-          className="btn-whatsapp btn-sm whitespace-nowrap"
-          href={r.remind_url}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Remind
-        </a>
-      )}
-      <details className="relative [&[open]>summary]:bg-slate-100">
-        <summary
-          className="btn-secondary btn-sm cursor-pointer list-none whitespace-nowrap [&::-webkit-details-marker]:hidden"
-          aria-label={`More actions for ${r.name}`}
-        >
-          More ▾
-        </summary>
-        <div className="absolute right-0 z-20 mt-1 w-48 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 text-sm shadow-lg">
-          <Link
-            className="block px-3 py-2 hover:bg-slate-50"
-            href={detailHref(r)}
-          >
-            {perms.write ? "Open / edit" : "View details"}
-          </Link>
-          {canCredit(r) && (
-            <button
-              className="block w-full px-3 py-2 text-left hover:bg-slate-50"
-              onClick={(e) => {
-                (
-                  e.currentTarget.closest("details") as HTMLDetailsElement
-                ).open = false;
-                setDialog({ kind: "credit", row: r });
-              }}
-            >
-              Activate, pay later
-            </button>
-          )}
-          {perms.write && (
-            <button
-              className="block w-full px-3 py-2 text-left hover:bg-slate-50"
-              onClick={(e) => {
-                (
-                  e.currentTarget.closest("details") as HTMLDetailsElement
-                ).open = false;
-                setDialog({ kind: "status", row: r });
-              }}
-            >
-              {r.account_status === "active" ? "Suspend" : "Change status"}
-            </button>
-          )}
-        </div>
-      </details>
-    </div>
-  );
+  /** The one job that matters right now for this customer, if any. */
+  const quick = (r: BoardRow) =>
+    r.open_invoice_no || r.dues_amount > 0
+      ? canPay(r)
+        ? ({ kind: "pay", label: "Got payment" } as const)
+        : null
+      : canBill(r)
+        ? ({ kind: "bill", label: "Send bill" } as const)
+        : null;
 
-  /** Phone card: the two main jobs as big buttons, the rest in an even row. */
-  const cardActions = (r: BoardRow) => (
-    <div className="space-y-2">
-      {(canBill(r) || canPay(r)) && (
-        <div className="grid grid-cols-2 gap-2">
-          {canBill(r) && (
-            <button
-              className="btn-primary"
-              onClick={() => setDialog({ kind: "bill", row: r })}
+  const card = (r: BoardRow) => {
+    const q = quick(r);
+    const owed =
+      (r.open_invoice_no ? r.open_invoice_amount : 0) + r.dues_amount;
+    return (
+      <li
+        className={`relative flex min-w-0 flex-col rounded-xl border bg-white p-4 transition hover:border-brand-300 hover:shadow-md ${r.attention ? (r.attention.severity === "high" ? "border-red-200 shadow-[inset_3px_0_0_#ef4444]" : "border-amber-200 shadow-[inset_3px_0_0_#f59e0b]") : "border-slate-200"}`}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <Link
+              href={detailHref(r)}
+              className="block truncate font-semibold text-slate-900 after:absolute after:inset-0 after:rounded-xl after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-brand-600"
             >
-              Send bill
-            </button>
-          )}
-          {canPay(r) && (
+              {r.name}
+            </Link>
+            <div className="truncate text-xs text-slate-500">
+              {r.customer_id} · {r.package_name}
+            </div>
+          </div>
+          <Badge tone={expiryTone(r)}>{r.expiry_label}</Badge>
+        </div>
+
+        {r.attention && r.attention.reason !== r.expiry_label && (
+          <p
+            className={`mt-2 line-clamp-2 text-xs font-medium ${r.attention.severity === "high" ? "text-red-700" : "text-amber-700"}`}
+          >
+            {r.attention.reason}
+          </p>
+        )}
+
+        <div className="mt-auto flex items-end justify-between gap-3 pt-3">
+          <div className="min-w-0 text-xs text-slate-500">
+            {owed > 0 ? (
+              <>
+                <div className="text-base font-bold text-red-600 tabular-nums">
+                  {formatMoney(owed)}
+                </div>
+                to collect
+              </>
+            ) : (
+              <>
+                <div className="text-base font-bold text-slate-900 tabular-nums">
+                  {formatMoney(r.sell_price)}
+                </div>
+                {r.expires_on
+                  ? `till ${formatDate(r.expires_on)}`
+                  : "per month"}
+              </>
+            )}
+          </div>
+          {q && (
             <button
-              className="btn-secondary"
-              onClick={() => setDialog({ kind: "pay", row: r })}
+              className={`relative z-10 btn-sm shrink-0 ${q.kind === "pay" ? "btn-primary" : "btn-secondary"}`}
+              onClick={() => setDialog({ kind: q.kind, row: r })}
             >
-              Got payment
+              {q.label}
             </button>
           )}
         </div>
-      )}
-      <div
-        className={`grid gap-2 ${canCredit(r) ? "grid-cols-4" : "grid-cols-3"}`}
-      >
-        {r.remind_url ? (
-          <a
-            className="btn-whatsapp btn-sm"
-            href={r.remind_url}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Remind
-          </a>
-        ) : (
-          <span />
-        )}
-        {canCredit(r) && (
-          <button
-            className="btn-secondary btn-sm"
-            onClick={() => setDialog({ kind: "credit", row: r })}
-          >
-            Pay later
-          </button>
-        )}
-        <Link className="btn-secondary btn-sm" href={detailHref(r)}>
-          {perms.write ? "Details" : "View"}
-        </Link>
-        {perms.write ? (
-          <button
-            className="btn-secondary btn-sm"
-            onClick={() => setDialog({ kind: "status", row: r })}
-          >
-            {r.account_status === "active" ? "Suspend" : "Status"}
-          </button>
-        ) : (
-          <span />
-        )}
-      </div>
-    </div>
-  );
+      </li>
+    );
+  };
 
   return (
     <>
@@ -459,142 +388,18 @@ export function CustomersBoard({
         </div>
       ) : (
         <>
-          {/* Cards below md */}
-          <ul className="space-y-3 md:hidden">
+          <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,17rem),1fr))]">
             {visible.map((r, i) => (
               <Fragment key={r.customer_id}>
                 {i === firstOther && firstOther > 0 && (
-                  <li className="px-1 pt-2 text-xs font-semibold tracking-wider text-slate-400 uppercase">
+                  <li className="col-span-full px-1 pt-2 text-xs font-semibold tracking-wider text-slate-400 uppercase">
                     Everyone else
                   </li>
                 )}
-                <li
-                  className={`card overflow-hidden p-4 ${r.attention ? (r.attention.severity === "high" ? "border-l-4 border-l-red-500" : "border-l-4 border-l-amber-400") : ""}`}
-                >
-                  {r.attention && r.attention.reason !== r.expiry_label && (
-                    <div
-                      className={`-mx-4 -mt-4 mb-3 px-4 py-2 text-xs font-semibold ${r.attention.severity === "high" ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-800"}`}
-                    >
-                      ⚠ {r.attention.reason}
-                    </div>
-                  )}
-                  <div className="mb-1 flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="truncate font-semibold">{r.name}</div>
-                      <div className="text-xs text-slate-500">
-                        {r.customer_id} · {r.area || "—"}
-                      </div>
-                    </div>
-                    <Badge tone={expiryTone(r)}>{r.expiry_label}</Badge>
-                  </div>
-                  <div className="mb-3 text-sm text-slate-600">
-                    {r.package_name} · {displayWhatsapp(r.whatsapp)}
-                    {r.expires_on && <> · until {formatDate(r.expires_on)}</>}
-                    {(r.open_invoice_no || r.dues_amount > 0) && (
-                      <div className="mt-1 flex flex-wrap gap-1">
-                        {r.dues_amount > 0 && (
-                          <Badge tone="red">
-                            Owes {formatMoney(r.dues_amount)}
-                          </Badge>
-                        )}
-                        {r.open_invoice_no && (
-                          <Badge tone="amber">
-                            Unpaid {r.open_invoice_no} ·{" "}
-                            {formatMoney(r.open_invoice_amount)}
-                          </Badge>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                  {cardActions(r)}
-                </li>
+                {card(r)}
               </Fragment>
             ))}
           </ul>
-
-          {/* Table from md up */}
-          <div className="card hidden overflow-x-auto md:block">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Customer</th>
-                  <th className="hidden xl:table-cell">Package</th>
-                  <th>Expiry</th>
-                  <th>Bill</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((r, i) => (
-                  <Fragment key={r.customer_id}>
-                    {i === firstOther && firstOther > 0 && (
-                      <tr>
-                        <td
-                          colSpan={5}
-                          className="bg-slate-50 py-2 text-xs font-semibold tracking-wider text-slate-400 uppercase"
-                        >
-                          Everyone else
-                        </td>
-                      </tr>
-                    )}
-                    <tr
-                      className={`hover:bg-slate-50/60 ${r.attention ? (r.attention.severity === "high" ? "bg-red-50/40 shadow-[inset_3px_0_0_#ef4444]" : "bg-amber-50/40 shadow-[inset_3px_0_0_#f59e0b]") : ""}`}
-                    >
-                      <td>
-                        <div className="font-medium">{r.name}</div>
-                        {r.attention &&
-                          r.attention.reason !== r.expiry_label && (
-                            <div
-                              className={`text-xs font-semibold ${r.attention.severity === "high" ? "text-red-700" : "text-amber-700"}`}
-                            >
-                              ⚠ {r.attention.reason}
-                            </div>
-                          )}
-                        <div className="text-xs text-slate-500">
-                          {r.customer_id} · {displayWhatsapp(r.whatsapp)}
-                          {r.area && ` · ${r.area}`}
-                          <span className="xl:hidden"> · {r.package_name}</span>
-                        </div>
-                      </td>
-                      <td className="hidden text-slate-600 xl:table-cell">
-                        {r.package_name}
-                      </td>
-                      <td>
-                        <Badge tone={expiryTone(r)}>{r.expiry_label}</Badge>
-                        {r.expires_on && (
-                          <div className="mt-0.5 text-xs text-slate-500">
-                            {formatDate(r.expires_on)}
-                          </div>
-                        )}
-                      </td>
-                      <td>
-                        <div className="flex flex-col items-start gap-1">
-                          {r.dues_amount > 0 && (
-                            <Badge tone="red">
-                              Owes {formatMoney(r.dues_amount)}
-                            </Badge>
-                          )}
-                          {r.open_invoice_no ? (
-                            <Badge tone="amber">
-                              {r.open_invoice_no} ·{" "}
-                              {formatMoney(r.open_invoice_amount)}
-                            </Badge>
-                          ) : (
-                            !r.dues_amount && (
-                              <span className="text-xs text-slate-400">
-                                Paid
-                              </span>
-                            )
-                          )}
-                        </div>
-                      </td>
-                      <td>{actions(r)}</td>
-                    </tr>
-                  </Fragment>
-                ))}
-              </tbody>
-            </table>
-          </div>
           <p className="mt-3 text-center text-xs text-slate-500">
             Showing {visible.length} of {rows.length}
           </p>
@@ -610,16 +415,6 @@ export function CustomersBoard({
       )}
       {dialog?.kind === "pay" && (
         <PaymentDialog
-          customer={dialog.row}
-          today={today}
-          onClose={() => setDialog(null)}
-        />
-      )}
-      {dialog?.kind === "status" && (
-        <StatusDialog customer={dialog.row} onClose={() => setDialog(null)} />
-      )}
-      {dialog?.kind === "credit" && (
-        <CreditDialog
           customer={dialog.row}
           today={today}
           onClose={() => setDialog(null)}
