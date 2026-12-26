@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ViewSwitch } from "@/components/ViewMode";
 import { reversePaymentAction } from "@/app/actions";
 import { can } from "@/lib/auth/permissions";
 import {
@@ -267,116 +268,201 @@ export default async function PaymentsPage({
         </Empty>
       ) : (
         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
-          <section
-            className="card overflow-clip lg:col-span-2"
-            aria-label="Payments"
-          >
-            {days.map((d) => (
-              <div key={d.date}>
-                <div className="sticky top-[57px] z-10 flex items-baseline justify-between gap-3 border-y border-slate-100 bg-slate-50/95 px-4 py-2 backdrop-blur first:border-t-0 lg:top-0">
-                  <span className="text-xs font-semibold tracking-wider text-slate-500 uppercase">
-                    {dayLabel(d.date)}
-                  </span>
-                  <span className="text-xs font-semibold text-slate-600 tabular-nums">
-                    {d.items.length} · {money(d.total)}
-                  </span>
-                </div>
-                <ul className="divide-y divide-slate-100">
-                  {d.items.map((p) => {
-                    const c = customers.get(p.customer_id);
-                    const isReversal = p.amount < 0;
-                    const wasReversed = reversed.has(p.payment_id);
-                    return (
-                      <li
-                        key={p.payment_id}
-                        className={`flex items-start gap-3 px-4 py-3 ${isReversal || wasReversed ? "bg-slate-50/60" : ""}`}
-                      >
-                        <span
-                          className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-bold ${isReversal ? "bg-red-50 text-red-600" : "bg-brand-50 text-brand-700"}`}
-                          aria-hidden="true"
-                        >
-                          {isReversal
-                            ? "↺"
-                            : (c?.name ?? "?").trim().charAt(0).toUpperCase()}
+          <div className="min-w-0 lg:col-span-2">
+            <ViewSwitch
+              page="payments"
+              label={
+                rows.length > MAX_ROWS
+                  ? `Latest ${MAX_ROWS} of ${rows.length} · narrow the dates to see older ones`
+                  : `${rows.length} payment${rows.length === 1 ? "" : "s"}`
+              }
+              list={
+                <section className="card overflow-clip" aria-label="Payments">
+                  {days.map((d) => (
+                    <div key={d.date}>
+                      <div className="sticky top-[57px] z-10 flex items-baseline justify-between gap-3 border-y border-slate-100 bg-slate-50/95 px-4 py-2 backdrop-blur first:border-t-0 lg:top-0">
+                        <span className="text-xs font-semibold tracking-wider text-slate-500 uppercase">
+                          {dayLabel(d.date)}
                         </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-start justify-between gap-3">
-                            <Link
-                              className={`min-w-0 truncate font-semibold hover:underline ${wasReversed ? "text-slate-400 line-through" : ""}`}
-                              href={`/customers/${encodeURIComponent(p.customer_id)}`}
+                        <span className="text-xs font-semibold text-slate-600 tabular-nums">
+                          {d.items.length} · {money(d.total)}
+                        </span>
+                      </div>
+                      <ul className="divide-y divide-slate-100">
+                        {d.items.map((p) => {
+                          const c = customers.get(p.customer_id);
+                          const isReversal = p.amount < 0;
+                          const wasReversed = reversed.has(p.payment_id);
+                          return (
+                            <li
+                              key={p.payment_id}
+                              className={`flex items-start gap-3 px-4 py-3 ${isReversal || wasReversed ? "bg-slate-50/60" : ""}`}
                             >
-                              {c?.name ?? p.customer_id}
-                            </Link>
-                            <span
-                              className={`shrink-0 font-bold whitespace-nowrap tabular-nums ${isReversal ? "text-red-600" : wasReversed ? "text-slate-400 line-through" : "text-slate-900"}`}
-                            >
-                              {isReversal
-                                ? money(p.amount)
-                                : `+${money(p.amount)}`}
-                            </span>
-                          </div>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
-                            <span className="inline-flex items-center gap-1 font-medium text-slate-700">
                               <span
-                                className={`h-2 w-2 rounded-full ${METHOD_DOT[p.method] ?? "bg-slate-400"}`}
+                                className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-bold ${isReversal ? "bg-red-50 text-red-600" : "bg-brand-50 text-brand-700"}`}
                                 aria-hidden="true"
-                              />
-                              {METHOD_LABELS[p.method] ?? p.method}
-                            </span>
-                            <span>{p.invoice_no}</span>
-                            <span className="hidden sm:inline">
-                              {p.payment_id}
-                            </span>
-                            <span>
-                              by {staff.get(p.recorded_by) ?? p.recorded_by}
-                            </span>
-                            {!isReversal && (
-                              <span className="text-emerald-700">
-                                profit {money(p.profit_at_payment)}
+                              >
+                                {isReversal
+                                  ? "↺"
+                                  : (c?.name ?? "?")
+                                      .trim()
+                                      .charAt(0)
+                                      .toUpperCase()}
                               </span>
-                            )}
-                          </div>
-                          {(p.reverses_payment_id ||
-                            wasReversed ||
-                            (canReverse && !isReversal)) && (
-                            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                              {p.reverses_payment_id && (
-                                <span>
-                                  Reverses {p.reverses_payment_id}
-                                  {p.notes && `: ${p.notes}`}
-                                </span>
-                              )}
-                              {wasReversed && (
-                                <Badge tone="gray">Reversed</Badge>
-                              )}
-                              {canReverse &&
-                                !isReversal &&
-                                !p.reverses_payment_id &&
-                                !wasReversed && (
-                                  <ReasonButton
-                                    action={reversePaymentAction}
-                                    payload={{ payment_id: p.payment_id }}
-                                    label="Reverse"
-                                    title={`Reverse ${p.payment_id}`}
-                                    description="Adds a negative row, re-opens the bill and restores the customer's previous expiry. Nothing is deleted."
-                                  />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-start justify-between gap-3">
+                                  <Link
+                                    className={`min-w-0 truncate font-semibold hover:underline ${wasReversed ? "text-slate-400 line-through" : ""}`}
+                                    href={`/customers/${encodeURIComponent(p.customer_id)}`}
+                                  >
+                                    {c?.name ?? p.customer_id}
+                                  </Link>
+                                  <span
+                                    className={`shrink-0 font-bold whitespace-nowrap tabular-nums ${isReversal ? "text-red-600" : wasReversed ? "text-slate-400 line-through" : "text-slate-900"}`}
+                                  >
+                                    {isReversal
+                                      ? money(p.amount)
+                                      : `+${money(p.amount)}`}
+                                  </span>
+                                </div>
+                                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+                                  <span className="inline-flex items-center gap-1 font-medium text-slate-700">
+                                    <span
+                                      className={`h-2 w-2 rounded-full ${METHOD_DOT[p.method] ?? "bg-slate-400"}`}
+                                      aria-hidden="true"
+                                    />
+                                    {METHOD_LABELS[p.method] ?? p.method}
+                                  </span>
+                                  <span>{p.invoice_no}</span>
+                                  <span className="hidden sm:inline">
+                                    {p.payment_id}
+                                  </span>
+                                  <span>
+                                    by{" "}
+                                    {staff.get(p.recorded_by) ?? p.recorded_by}
+                                  </span>
+                                  {!isReversal && (
+                                    <span className="text-emerald-700">
+                                      profit {money(p.profit_at_payment)}
+                                    </span>
+                                  )}
+                                </div>
+                                {(p.reverses_payment_id ||
+                                  wasReversed ||
+                                  (canReverse && !isReversal)) && (
+                                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                                    {p.reverses_payment_id && (
+                                      <span>
+                                        Reverses {p.reverses_payment_id}
+                                        {p.notes && `: ${p.notes}`}
+                                      </span>
+                                    )}
+                                    {wasReversed && (
+                                      <Badge tone="gray">Reversed</Badge>
+                                    )}
+                                    {canReverse &&
+                                      !isReversal &&
+                                      !p.reverses_payment_id &&
+                                      !wasReversed && (
+                                        <ReasonButton
+                                          action={reversePaymentAction}
+                                          payload={{ payment_id: p.payment_id }}
+                                          label="Reverse"
+                                          title={`Reverse ${p.payment_id}`}
+                                          description="Adds a negative row, re-opens the bill and restores the customer's previous expiry. Nothing is deleted."
+                                        />
+                                      )}
+                                  </div>
                                 )}
-                            </div>
-                          )}
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            ))}
-            {rows.length > MAX_ROWS && (
-              <p className="border-t border-slate-100 px-4 py-3 text-center text-xs text-slate-500">
-                Showing the latest {MAX_ROWS} of {rows.length}. Narrow the dates
-                to see older ones.
-              </p>
-            )}
-          </section>
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  ))}
+                </section>
+              }
+              cards={
+                <div className="space-y-5">
+                  {days.map((d) => (
+                    <section key={d.date}>
+                      <div className="mb-2 flex items-baseline justify-between gap-3 px-1">
+                        <h3 className="text-xs font-semibold tracking-wider text-slate-500 uppercase">
+                          {dayLabel(d.date)}
+                        </h3>
+                        <span className="text-xs font-semibold text-slate-600 tabular-nums">
+                          {d.items.length} · {money(d.total)}
+                        </span>
+                      </div>
+                      <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr))]">
+                        {d.items.map((p) => {
+                          const c = customers.get(p.customer_id);
+                          const isReversal = p.amount < 0;
+                          const wasReversed = reversed.has(p.payment_id);
+                          return (
+                            <li
+                              key={p.payment_id}
+                              className={`relative flex min-w-0 flex-col rounded-xl border bg-white p-4 transition hover:border-brand-300 hover:shadow-md ${isReversal ? "border-red-200" : "border-slate-200"}`}
+                            >
+                              <div className="flex items-start justify-between gap-3">
+                                <Link
+                                  href={`/customers/${encodeURIComponent(p.customer_id)}`}
+                                  className={`min-w-0 truncate font-semibold after:absolute after:inset-0 after:rounded-xl after:content-[''] ${wasReversed ? "text-slate-400 line-through" : "text-slate-900"}`}
+                                >
+                                  {c?.name ?? p.customer_id}
+                                </Link>
+                                <span
+                                  className={`shrink-0 font-bold whitespace-nowrap tabular-nums ${isReversal ? "text-red-600" : wasReversed ? "text-slate-400 line-through" : "text-slate-900"}`}
+                                >
+                                  {isReversal
+                                    ? money(p.amount)
+                                    : `+${money(p.amount)}`}
+                                </span>
+                              </div>
+                              <div className="mt-1 flex items-center gap-1.5 text-xs text-slate-500">
+                                <span
+                                  className={`h-2 w-2 rounded-full ${METHOD_DOT[p.method] ?? "bg-slate-400"}`}
+                                  aria-hidden="true"
+                                />
+                                {METHOD_LABELS[p.method] ?? p.method} ·{" "}
+                                {p.invoice_no}
+                              </div>
+                              <div className="mt-auto flex items-center justify-between gap-2 pt-3 text-xs">
+                                {isReversal ? (
+                                  <Badge tone="red">Reversal</Badge>
+                                ) : wasReversed ? (
+                                  <Badge tone="gray">Reversed</Badge>
+                                ) : (
+                                  <span className="text-emerald-700">
+                                    profit {money(p.profit_at_payment)}
+                                  </span>
+                                )}
+                                {canReverse &&
+                                  !isReversal &&
+                                  !p.reverses_payment_id &&
+                                  !wasReversed && (
+                                    <span className="relative z-10">
+                                      <ReasonButton
+                                        action={reversePaymentAction}
+                                        payload={{ payment_id: p.payment_id }}
+                                        label="Reverse"
+                                        title={`Reverse ${p.payment_id}`}
+                                        description="Adds a negative row, re-opens the bill and restores the customer's previous expiry. Nothing is deleted."
+                                      />
+                                    </span>
+                                  )}
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </section>
+                  ))}
+                </div>
+              }
+            />
+          </div>
 
           <div className="grid gap-4">
             <Card title="By method">

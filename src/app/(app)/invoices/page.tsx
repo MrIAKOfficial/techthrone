@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
+import { ViewSwitch } from "@/components/ViewMode";
 import { resolveFilters } from "@/lib/domain/analytics";
 import { balanceOf, isDue, isOldDues } from "@/lib/domain/derive";
 import { billUrl } from "@/lib/billing/links";
@@ -204,86 +205,146 @@ export default async function InvoicesPage({
           </div>
         </Empty>
       ) : (
-        <section className="card overflow-clip" aria-label="Bills">
-          <div className="hidden grid-cols-[8rem_1fr_11rem_7rem_7rem] gap-3 border-b border-slate-100 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-500 md:grid">
-            <span>Bill</span>
-            <span>Customer</span>
-            <span>Period</span>
-            <span className="text-right">Amount</span>
-            <span className="text-right">Owed</span>
-          </div>
-          <ul className="divide-y divide-slate-100">
-            {shown.map((i) => {
-              const c = customers.get(i.customer_id);
-              const s = statusOf(i, today);
-              const bal = i.status === "unpaid" ? balanceOf(i) : 0;
-              return (
-                <li
-                  key={i.invoice_no}
-                  className={`grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 px-4 py-3 md:grid-cols-[8rem_1fr_11rem_7rem_7rem] md:items-center ${i.status === "void" ? "opacity-60" : ""}`}
-                >
-                  <div className="flex flex-wrap items-center gap-1.5 md:block">
-                    <a
-                      href={billUrl(origin, i)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-semibold text-brand-600 hover:underline"
+        <ViewSwitch
+          page="bills"
+          label={
+            rows.length > MAX_ROWS
+              ? `Latest ${MAX_ROWS} of ${rows.length} · search or narrow the dates for older bills`
+              : `${rows.length} bill${rows.length === 1 ? "" : "s"}`
+          }
+          list={
+            <section className="card overflow-clip" aria-label="Bills">
+              <div className="hidden grid-cols-[8rem_1fr_11rem_7rem_7rem] gap-3 border-b border-slate-100 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-500 md:grid">
+                <span>Bill</span>
+                <span>Customer</span>
+                <span>Period</span>
+                <span className="text-right">Amount</span>
+                <span className="text-right">Owed</span>
+              </div>
+              <ul className="divide-y divide-slate-100">
+                {shown.map((i) => {
+                  const c = customers.get(i.customer_id);
+                  const s = statusOf(i, today);
+                  const bal = i.status === "unpaid" ? balanceOf(i) : 0;
+                  return (
+                    <li
+                      key={i.invoice_no}
+                      className={`grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 px-4 py-3 md:grid-cols-[8rem_1fr_11rem_7rem_7rem] md:items-center ${i.status === "void" ? "opacity-60" : ""}`}
                     >
-                      {i.invoice_no}
-                    </a>
-                    <span className="md:mt-0.5 md:block">
+                      <div className="flex flex-wrap items-center gap-1.5 md:block">
+                        <a
+                          href={billUrl(origin, i)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-semibold text-brand-600 hover:underline"
+                        >
+                          {i.invoice_no}
+                        </a>
+                        <span className="md:mt-0.5 md:block">
+                          <Badge tone={s.tone}>
+                            {s.label}
+                            {s.key === "dues" && s.overdue ? " · overdue" : ""}
+                          </Badge>
+                        </span>
+                      </div>
+                      <div className="row-start-2 min-w-0 md:row-start-auto">
+                        <Link
+                          href={`/customers/${encodeURIComponent(i.customer_id)}`}
+                          className="font-medium text-slate-900 hover:underline"
+                        >
+                          {c?.name ?? i.customer_id}
+                        </Link>
+                        <div className="truncate text-xs text-slate-500">
+                          {i.customer_id} · {i.package_name}
+                          {c?.area ? ` · ${c.area}` : ""}
+                        </div>
+                      </div>
+                      <div className="col-span-2 row-start-3 text-xs text-slate-500 md:col-span-1 md:row-start-auto">
+                        {formatDate(i.period_from)} – {formatDate(i.period_to)}
+                        <span className="block">
+                          issued {formatDate(i.issued_on)}
+                          {i.status === "paid" && i.paid_on
+                            ? ` · paid ${formatDate(i.paid_on)}`
+                            : i.status === "unpaid"
+                              ? ` · due ${formatDate(i.due_on)}`
+                              : ""}
+                        </span>
+                      </div>
+                      <div className="col-start-2 row-start-1 text-right font-bold whitespace-nowrap tabular-nums md:col-start-auto md:row-start-auto">
+                        {money(i.amount)}
+                      </div>
+                      <div className="col-start-2 row-start-2 text-right text-sm whitespace-nowrap tabular-nums md:col-start-auto md:row-start-auto">
+                        {bal > 0 ? (
+                          <span className="font-semibold text-red-600">
+                            {money(bal)}
+                          </span>
+                        ) : (
+                          <span className="text-slate-300">—</span>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          }
+          cards={
+            <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,16rem),1fr))]">
+              {shown.map((i) => {
+                const c = customers.get(i.customer_id);
+                const s = statusOf(i, today);
+                const bal = i.status === "unpaid" ? balanceOf(i) : 0;
+                return (
+                  <li
+                    key={i.invoice_no}
+                    className={`relative flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-4 transition hover:border-brand-300 hover:shadow-md ${i.status === "void" ? "opacity-60" : ""}`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <a
+                          href={billUrl(origin, i)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="block truncate font-semibold text-slate-900 after:absolute after:inset-0 after:rounded-xl after:content-['']"
+                        >
+                          {c?.name ?? i.customer_id}
+                        </a>
+                        <div className="truncate text-xs text-slate-500">
+                          {i.invoice_no} · {i.package_name}
+                        </div>
+                      </div>
                       <Badge tone={s.tone}>
                         {s.label}
                         {s.key === "dues" && s.overdue ? " · overdue" : ""}
                       </Badge>
-                    </span>
-                  </div>
-                  <div className="row-start-2 min-w-0 md:row-start-auto">
-                    <Link
-                      href={`/customers/${encodeURIComponent(i.customer_id)}`}
-                      className="font-medium text-slate-900 hover:underline"
-                    >
-                      {c?.name ?? i.customer_id}
-                    </Link>
-                    <div className="truncate text-xs text-slate-500">
-                      {i.customer_id} · {i.package_name}
-                      {c?.area ? ` · ${c.area}` : ""}
                     </div>
-                  </div>
-                  <div className="col-span-2 row-start-3 text-xs text-slate-500 md:col-span-1 md:row-start-auto">
-                    {formatDate(i.period_from)} – {formatDate(i.period_to)}
-                    <span className="block">
-                      issued {formatDate(i.issued_on)}
-                      {i.status === "paid" && i.paid_on
-                        ? ` · paid ${formatDate(i.paid_on)}`
-                        : i.status === "unpaid"
-                          ? ` · due ${formatDate(i.due_on)}`
-                          : ""}
-                    </span>
-                  </div>
-                  <div className="col-start-2 row-start-1 text-right font-bold whitespace-nowrap tabular-nums md:col-start-auto md:row-start-auto">
-                    {money(i.amount)}
-                  </div>
-                  <div className="col-start-2 row-start-2 text-right text-sm whitespace-nowrap tabular-nums md:col-start-auto md:row-start-auto">
-                    {bal > 0 ? (
-                      <span className="font-semibold text-red-600">
-                        {money(bal)}
-                      </span>
-                    ) : (
-                      <span className="text-slate-300">—</span>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-          {rows.length > MAX_ROWS && (
-            <p className="border-t border-slate-100 px-4 py-3 text-center text-xs text-slate-500">
-              Showing the latest {MAX_ROWS} of {rows.length}. Search or narrow
-              the dates to find older bills.
-            </p>
-          )}
-        </section>
+                    <div className="mt-auto flex items-end justify-between gap-3 pt-3">
+                      <div className="text-xs text-slate-500">
+                        <div
+                          className={`text-base font-bold tabular-nums ${bal > 0 ? "text-red-600" : "text-slate-900"}`}
+                        >
+                          {money(bal > 0 ? bal : i.amount)}
+                        </div>
+                        {bal > 0
+                          ? bal < i.amount
+                            ? `left of ${money(i.amount)}`
+                            : `due ${formatDate(i.due_on)}`
+                          : i.status === "paid" && i.paid_on
+                            ? `paid ${formatDate(i.paid_on)}`
+                            : `issued ${formatDate(i.issued_on)}`}
+                      </div>
+                      <div className="text-right text-[11px] text-slate-400">
+                        {formatDate(i.period_from)} –
+                        <br />
+                        {formatDate(i.period_to)}
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          }
+        />
       )}
     </>
   );

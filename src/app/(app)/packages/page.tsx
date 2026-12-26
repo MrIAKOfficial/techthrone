@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { Fragment } from "react";
+import { ViewSwitch } from "@/components/ViewMode";
 import { can } from "@/lib/auth/permissions";
 import { cycleLabel, packageStats } from "@/lib/domain/derive";
 import { formatMoney, formatPercent } from "@/lib/format";
@@ -112,63 +114,144 @@ export default async function PackagesPage() {
         </Empty>
       ) : (
         <>
-          <div className="space-y-6">
-            {companies.map((co) => (
-              <section
-                key={co.name}
-                aria-labelledby={`co-${co.name}`}
-                className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
-              >
-                <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/80 px-4 py-3 sm:px-5">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <span
-                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-sm font-bold text-white"
-                      aria-hidden="true"
-                    >
-                      {co.name === NO_COMPANY
-                        ? "–"
-                        : co.name.trim().charAt(0).toUpperCase()}
-                    </span>
-                    <div className="min-w-0">
-                      <h2
-                        id={`co-${co.name}`}
-                        className="truncate text-base font-bold text-slate-900"
-                      >
-                        {co.name}
-                      </h2>
-                      <p className="text-xs text-slate-500">
-                        {co.t.packages} package{co.t.packages === 1 ? "" : "s"}{" "}
-                        · {co.t.active} active customer
-                        {co.t.active === 1 ? "" : "s"}
-                      </p>
-                    </div>
-                  </div>
-                  <dl className="flex gap-5 text-right text-xs">
-                    <div>
-                      <dt className="text-slate-500">Billing / month</dt>
-                      <dd className="text-sm font-semibold text-slate-900 tabular-nums">
-                        {formatMoney(co.t.revenue)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-slate-500">Profit / month</dt>
-                      <dd
-                        className={`text-sm font-semibold tabular-nums ${co.t.profit < 0 ? "text-red-600" : "text-emerald-700"}`}
-                      >
-                        {formatMoney(co.t.profit)}
-                      </dd>
-                    </div>
-                  </dl>
-                </header>
-                {/* auto-fill keeps every card a sensible width at any screen size */}
-                <ul className="grid gap-3 p-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,17rem),1fr))] sm:p-4">
-                  {co.rows.map(({ p, s }) => (
-                    <PackageCard key={p.package_id} p={p} s={s} />
-                  ))}
-                </ul>
-              </section>
-            ))}
-          </div>
+          <ViewSwitch
+            page="packages"
+            label={`${rows.length} package${rows.length === 1 ? "" : "s"} · tap one for details`}
+            cards={
+              <div className="space-y-6">
+                {companies.map((co) => (
+                  <section
+                    key={co.name}
+                    aria-labelledby={`co-${co.name}`}
+                    className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+                  >
+                    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/80 px-4 py-3 sm:px-5">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span
+                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-sm font-bold text-white"
+                          aria-hidden="true"
+                        >
+                          {co.name === NO_COMPANY
+                            ? "–"
+                            : co.name.trim().charAt(0).toUpperCase()}
+                        </span>
+                        <div className="min-w-0">
+                          <h2
+                            id={`co-${co.name}`}
+                            className="truncate text-base font-bold text-slate-900"
+                          >
+                            {co.name}
+                          </h2>
+                          <p className="text-xs text-slate-500">
+                            {co.t.packages} package
+                            {co.t.packages === 1 ? "" : "s"} · {co.t.active}{" "}
+                            active customer
+                            {co.t.active === 1 ? "" : "s"}
+                          </p>
+                        </div>
+                      </div>
+                      <dl className="flex gap-5 text-right text-xs">
+                        <div>
+                          <dt className="text-slate-500">Billing / month</dt>
+                          <dd className="text-sm font-semibold text-slate-900 tabular-nums">
+                            {formatMoney(co.t.revenue)}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-slate-500">Profit / month</dt>
+                          <dd
+                            className={`text-sm font-semibold tabular-nums ${co.t.profit < 0 ? "text-red-600" : "text-emerald-700"}`}
+                          >
+                            {formatMoney(co.t.profit)}
+                          </dd>
+                        </div>
+                      </dl>
+                    </header>
+                    {/* auto-fill keeps every card a sensible width at any screen size */}
+                    <ul className="grid gap-3 p-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,17rem),1fr))] sm:p-4">
+                      {co.rows.map(({ p, s }) => (
+                        <PackageCard key={p.package_id} p={p} s={s} />
+                      ))}
+                    </ul>
+                  </section>
+                ))}
+              </div>
+            }
+            list={
+              <div className="card overflow-x-auto">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Package</th>
+                      <th className="text-right">Active</th>
+                      <th className="hidden text-right sm:table-cell">
+                        Billing / month
+                      </th>
+                      <th className="hidden text-right sm:table-cell">
+                        You pay / month
+                      </th>
+                      <th className="text-right">Profit / month</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {companies.map((co) => (
+                      <Fragment key={co.name}>
+                        <tr>
+                          <td
+                            colSpan={5}
+                            className="bg-slate-50 py-2 text-xs font-semibold tracking-wider text-slate-500 uppercase"
+                          >
+                            {co.name}
+                          </td>
+                        </tr>
+                        {co.rows.map(({ p, s }) => (
+                          <tr
+                            key={p.package_id}
+                            className={`relative hover:bg-slate-50 ${p.is_active ? "" : "text-slate-400"}`}
+                          >
+                            <td>
+                              <Link
+                                href={`/packages/${encodeURIComponent(p.package_id)}`}
+                                className="font-medium text-slate-900 after:absolute after:inset-0 after:content-['']"
+                              >
+                                {p.package_name}
+                              </Link>
+                              <div className="text-xs text-slate-500">
+                                {[p.speed, cycleLabel(p)]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                                {!p.is_active && " · retired"}
+                                {p.base_price <= 0 && (
+                                  <span className="text-amber-700">
+                                    {" "}
+                                    · base price not set
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="text-right tabular-nums">
+                              {s.activeCount}
+                            </td>
+                            <td className="hidden text-right tabular-nums sm:table-cell">
+                              {formatMoney(s.monthlyRevenue)}
+                            </td>
+                            <td className="hidden text-right tabular-nums sm:table-cell">
+                              {formatMoney(s.monthlyCost)}
+                            </td>
+                            <td
+                              className={`text-right font-semibold tabular-nums ${s.monthlyProfit < 0 ? "text-red-600" : "text-emerald-700"}`}
+                            >
+                              {formatMoney(s.monthlyProfit)}
+                            </td>
+                          </tr>
+                        ))}
+                      </Fragment>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            }
+          />
 
           <section aria-labelledby="summary" className="mt-8">
             <h2 id="summary" className="section-title">

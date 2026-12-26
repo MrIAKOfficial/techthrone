@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { Badge, type Tone } from "@/components/ui";
+import { useViewMode, ViewToggle } from "@/components/ViewMode";
 import { inChip } from "@/lib/domain/derive";
 import { formatMoney } from "@/lib/format";
 import { formatDate } from "@/lib/time";
@@ -94,6 +95,27 @@ export function CustomersBoard({
     ? (params.get("sort") as Sort)
     : "attention";
   const [q, setQ] = useState(params.get("q") ?? "");
+  const area = params.get("area") ?? "";
+  const [mode, setMode] = useViewMode("customers");
+  const areas = useMemo(
+    () =>
+      [...new Set(rows.map((r) => r.area.trim()).filter(Boolean))].sort(
+        (a, b) => a.localeCompare(b),
+      ),
+    [rows],
+  );
+  const noArea = rows.some((r) => !r.area.trim());
+  const areaRows = useMemo(
+    () =>
+      !area
+        ? rows
+        : rows.filter((r) =>
+            area === "-"
+              ? !r.area.trim()
+              : r.area.trim().toLowerCase() === area.toLowerCase(),
+          ),
+    [rows, area],
+  );
   const [dialog, setDialog] = useState<{
     kind: "bill" | "pay";
     row: BoardRow;
@@ -119,17 +141,17 @@ export function CustomersBoard({
   const counts = useMemo(
     () =>
       Object.fromEntries(
-        VIEWS.map((v) => [v, rows.filter((r) => inView(v, r)).length]),
+        VIEWS.map((v) => [v, areaRows.filter((r) => inView(v, r)).length]),
       ) as Record<View, number>,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rows, within],
+    [areaRows, within],
   );
   const visible = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const digits = needle.replace(/\D/g, "");
     const byExpiry = (a: BoardRow, b: BoardRow) =>
       (a.days_left ?? -9999) - (b.days_left ?? -9999);
-    return rows
+    return areaRows
       .filter((r) => inView(view, r))
       .filter(
         (r) =>
@@ -152,7 +174,7 @@ export function CustomersBoard({
         return ra - rb || byExpiry(a, b) || a.name.localeCompare(b.name);
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, view, within, sort, q]);
+  }, [areaRows, view, within, sort, q]);
 
   const setParams = (changes: Record<string, string>) => {
     const next = new URLSearchParams(params);
@@ -269,6 +291,66 @@ export function CustomersBoard({
     );
   };
 
+  const listRow = (r: BoardRow) => {
+    const q = quick(r);
+    const owed =
+      (r.open_invoice_no ? r.open_invoice_amount : 0) + r.dues_amount;
+    return (
+      <li
+        className={`relative flex items-center gap-3 px-4 py-3 hover:bg-slate-50 ${r.attention ? (r.attention.severity === "high" ? "shadow-[inset_3px_0_0_#ef4444]" : "shadow-[inset_3px_0_0_#f59e0b]") : ""}`}
+      >
+        <div className="min-w-0 flex-1">
+          <Link
+            href={detailHref(r)}
+            className="block truncate font-medium text-slate-900 after:absolute after:inset-0 after:content-['']"
+          >
+            {r.name}
+          </Link>
+          <div className="truncate text-xs text-slate-500">
+            {[r.customer_id, r.package_name, r.area]
+              .filter(Boolean)
+              .join(" · ")}
+            {r.attention && r.attention.reason !== r.expiry_label && (
+              <span
+                className={
+                  r.attention.severity === "high"
+                    ? " text-red-700"
+                    : " text-amber-700"
+                }
+              >
+                {" "}
+                · {r.attention.reason}
+              </span>
+            )}
+          </div>
+        </div>
+        <span className="hidden sm:block">
+          <Badge tone={expiryTone(r)}>{r.expiry_label}</Badge>
+        </span>
+        <div className="shrink-0 text-right text-sm font-semibold whitespace-nowrap tabular-nums sm:w-24">
+          {owed > 0 ? (
+            <span className="text-red-600">{formatMoney(owed)}</span>
+          ) : (
+            <span className="text-slate-700">{formatMoney(r.sell_price)}</span>
+          )}
+          <div className="text-[11px] font-normal text-slate-500 sm:hidden">
+            {r.expiry_label}
+          </div>
+        </div>
+        <div className="hidden w-28 shrink-0 justify-end md:flex">
+          {q && (
+            <button
+              className={`relative z-10 btn-sm ${q.kind === "pay" ? "btn-primary" : "btn-secondary"}`}
+              onClick={() => setDialog({ kind: q.kind, row: r })}
+            >
+              {q.label}
+            </button>
+          )}
+        </div>
+      </li>
+    );
+  };
+
   return (
     <>
       <div className="card mb-4 p-3 sm:p-4">
@@ -312,8 +394,27 @@ export function CustomersBoard({
                 <option value="7">Within 7 days</option>
               </select>
             )}
+            {(areas.length > 0 || area) && (
+              <select
+                className={`input w-auto min-w-0 flex-1 py-2 text-sm sm:flex-none ${area ? "border-brand-400 bg-brand-50 font-medium text-brand-800" : ""}`}
+                value={area}
+                onChange={(e) => setParams({ area: e.target.value })}
+                aria-label="Area"
+              >
+                <option value="">All areas</option>
+                {areas.map((a) => (
+                  <option key={a} value={a}>
+                    {a} ({rows.filter((r) => r.area.trim() === a).length})
+                  </option>
+                ))}
+                {noArea && <option value="-">No area set</option>}
+                {area && area !== "-" && !areas.includes(area) && (
+                  <option value={area}>{area}</option>
+                )}
+              </select>
+            )}
             <select
-              className="input w-auto flex-1 py-2 text-sm sm:flex-none"
+              className="input w-auto min-w-0 flex-1 py-2 text-sm sm:flex-none"
               value={sort}
               onChange={(e) =>
                 setParams({
@@ -382,27 +483,57 @@ export function CustomersBoard({
         </div>
       </div>
 
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <p className="text-xs text-slate-500">
+          Showing {visible.length} of {rows.length}
+          {area && (
+            <>
+              {" "}
+              in {area === "-" ? "no area" : area} ·{" "}
+              <button
+                className="font-medium text-brand-700 hover:underline"
+                onClick={() => setParams({ area: "" })}
+              >
+                all areas
+              </button>
+            </>
+          )}
+        </p>
+        <ViewToggle mode={mode} onChange={setMode} />
+      </div>
       {visible.length === 0 ? (
         <div className="card px-4 py-10 text-center text-sm text-slate-500">
           No customers match.
         </div>
       ) : (
         <>
-          <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,17rem),1fr))]">
-            {visible.map((r, i) => (
-              <Fragment key={r.customer_id}>
-                {i === firstOther && firstOther > 0 && (
-                  <li className="col-span-full px-1 pt-2 text-xs font-semibold tracking-wider text-slate-400 uppercase">
-                    Everyone else
-                  </li>
-                )}
-                {card(r)}
-              </Fragment>
-            ))}
-          </ul>
-          <p className="mt-3 text-center text-xs text-slate-500">
-            Showing {visible.length} of {rows.length}
-          </p>
+          {mode === "cards" ? (
+            <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,17rem),1fr))]">
+              {visible.map((r, i) => (
+                <Fragment key={r.customer_id}>
+                  {i === firstOther && firstOther > 0 && (
+                    <li className="col-span-full px-1 pt-2 text-xs font-semibold tracking-wider text-slate-400 uppercase">
+                      Everyone else
+                    </li>
+                  )}
+                  {card(r)}
+                </Fragment>
+              ))}
+            </ul>
+          ) : (
+            <ul className="card divide-y divide-slate-100 overflow-clip">
+              {visible.map((r, i) => (
+                <Fragment key={r.customer_id}>
+                  {i === firstOther && firstOther > 0 && (
+                    <li className="bg-slate-50 px-4 py-2 text-xs font-semibold tracking-wider text-slate-400 uppercase">
+                      Everyone else
+                    </li>
+                  )}
+                  {listRow(r)}
+                </Fragment>
+              ))}
+            </ul>
+          )}
         </>
       )}
 

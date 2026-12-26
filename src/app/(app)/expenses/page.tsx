@@ -1,3 +1,4 @@
+import { ViewSwitch } from "@/components/ViewMode";
 import { reverseExpenseAction } from "@/app/actions";
 import { can } from "@/lib/auth/permissions";
 import { REVERSAL_NOTE } from "@/lib/domain/admin";
@@ -191,89 +192,172 @@ export default async function ExpensesPage({
         </Empty>
       ) : (
         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
-          <section
-            className="card overflow-clip lg:col-span-2"
-            aria-label="Expenses"
-          >
-            {days.map((d) => (
-              <div key={d.date}>
-                <div className="sticky top-[57px] z-10 flex items-baseline justify-between gap-3 border-y border-slate-100 bg-slate-50/95 px-4 py-2 backdrop-blur first:border-t-0 lg:top-0">
-                  <span className="text-xs font-semibold tracking-wider text-slate-500 uppercase">
-                    {dayLabel(d.date)}
-                  </span>
-                  <span className="text-xs font-semibold text-slate-600 tabular-nums">
-                    {d.items.length} · {money(d.total)}
-                  </span>
-                </div>
-                <ul className="divide-y divide-slate-100">
-                  {d.items.map((e) => {
-                    const isReversal = e.amount < 0;
-                    const wasReversed = reversedIds.has(e.expense_id);
-                    return (
-                      <li
-                        key={e.expense_id}
-                        className={`flex items-start gap-3 px-4 py-3 ${isReversal || wasReversed ? "bg-slate-50/60" : ""}`}
-                      >
-                        <span
-                          className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-orange-50 text-base"
-                          aria-hidden="true"
-                        >
-                          {isReversal ? "↺" : (CAT_ICON[e.category] ?? "•")}
+          <div className="min-w-0 lg:col-span-2">
+            <ViewSwitch
+              page="expenses"
+              label={`${rows.length} entr${rows.length === 1 ? "y" : "ies"}`}
+              list={
+                <section className="card overflow-clip" aria-label="Expenses">
+                  {days.map((d) => (
+                    <div key={d.date}>
+                      <div className="sticky top-[57px] z-10 flex items-baseline justify-between gap-3 border-y border-slate-100 bg-slate-50/95 px-4 py-2 backdrop-blur first:border-t-0 lg:top-0">
+                        <span className="text-xs font-semibold tracking-wider text-slate-500 uppercase">
+                          {dayLabel(d.date)}
                         </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-start justify-between gap-3">
-                            <span
-                              className={`min-w-0 truncate font-semibold ${wasReversed ? "text-slate-400 line-through" : ""}`}
+                        <span className="text-xs font-semibold text-slate-600 tabular-nums">
+                          {d.items.length} · {money(d.total)}
+                        </span>
+                      </div>
+                      <ul className="divide-y divide-slate-100">
+                        {d.items.map((e) => {
+                          const isReversal = e.amount < 0;
+                          const wasReversed = reversedIds.has(e.expense_id);
+                          return (
+                            <li
+                              key={e.expense_id}
+                              className={`flex items-start gap-3 px-4 py-3 ${isReversal || wasReversed ? "bg-slate-50/60" : ""}`}
                             >
-                              {catLabel(e.category)}
-                              {e.parent_company && (
-                                <span className="font-normal text-slate-500">
-                                  {" "}
-                                  · {e.parent_company}
-                                </span>
-                              )}
-                            </span>
-                            <span
-                              className={`shrink-0 font-bold whitespace-nowrap tabular-nums ${isReversal ? "text-emerald-700" : wasReversed ? "text-slate-400 line-through" : "text-slate-900"}`}
-                            >
-                              {isReversal
-                                ? `+${money(-e.amount)}`
-                                : `−${money(e.amount)}`}
-                            </span>
-                          </div>
-                          {e.notes && (
-                            <div className="mt-0.5 text-sm text-slate-600">
-                              {e.notes}
-                            </div>
-                          )}
-                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
-                            <span>{e.expense_id}</span>
-                            {e.related_package_id && (
-                              <span>
-                                {packages.get(e.related_package_id) ??
-                                  e.related_package_id}
+                              <span
+                                className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-orange-50 text-base"
+                                aria-hidden="true"
+                              >
+                                {isReversal
+                                  ? "↺"
+                                  : (CAT_ICON[e.category] ?? "•")}
                               </span>
-                            )}
-                            {e.invoice_ref && <span>ref {e.invoice_ref}</span>}
-                            {wasReversed && <Badge tone="gray">Reversed</Badge>}
-                            {write && !isReversal && !wasReversed && (
-                              <ReasonButton
-                                action={reverseExpenseAction}
-                                payload={{ expense_id: e.expense_id }}
-                                label="Reverse"
-                                title={`Reverse ${e.expense_id}`}
-                                description="Adds a negative row. The original is kept."
-                              />
-                            )}
-                          </div>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            ))}
-          </section>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-start justify-between gap-3">
+                                  <span
+                                    className={`min-w-0 truncate font-semibold ${wasReversed ? "text-slate-400 line-through" : ""}`}
+                                  >
+                                    {catLabel(e.category)}
+                                    {e.parent_company && (
+                                      <span className="font-normal text-slate-500">
+                                        {" "}
+                                        · {e.parent_company}
+                                      </span>
+                                    )}
+                                  </span>
+                                  <span
+                                    className={`shrink-0 font-bold whitespace-nowrap tabular-nums ${isReversal ? "text-emerald-700" : wasReversed ? "text-slate-400 line-through" : "text-slate-900"}`}
+                                  >
+                                    {isReversal
+                                      ? `+${money(-e.amount)}`
+                                      : `−${money(e.amount)}`}
+                                  </span>
+                                </div>
+                                {e.notes && (
+                                  <div className="mt-0.5 text-sm text-slate-600">
+                                    {e.notes}
+                                  </div>
+                                )}
+                                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+                                  <span>{e.expense_id}</span>
+                                  {e.related_package_id && (
+                                    <span>
+                                      {packages.get(e.related_package_id) ??
+                                        e.related_package_id}
+                                    </span>
+                                  )}
+                                  {e.invoice_ref && (
+                                    <span>ref {e.invoice_ref}</span>
+                                  )}
+                                  {wasReversed && (
+                                    <Badge tone="gray">Reversed</Badge>
+                                  )}
+                                  {write && !isReversal && !wasReversed && (
+                                    <ReasonButton
+                                      action={reverseExpenseAction}
+                                      payload={{ expense_id: e.expense_id }}
+                                      label="Reverse"
+                                      title={`Reverse ${e.expense_id}`}
+                                      description="Adds a negative row. The original is kept."
+                                    />
+                                  )}
+                                </div>
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  ))}
+                </section>
+              }
+              cards={
+                <div className="space-y-5">
+                  {days.map((d) => (
+                    <section key={d.date}>
+                      <div className="mb-2 flex items-baseline justify-between gap-3 px-1">
+                        <h3 className="text-xs font-semibold tracking-wider text-slate-500 uppercase">
+                          {dayLabel(d.date)}
+                        </h3>
+                        <span className="text-xs font-semibold text-slate-600 tabular-nums">
+                          {d.items.length} · {money(d.total)}
+                        </span>
+                      </div>
+                      <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr))]">
+                        {d.items.map((e) => {
+                          const isReversal = e.amount < 0;
+                          const wasReversed = reversedIds.has(e.expense_id);
+                          return (
+                            <li
+                              key={e.expense_id}
+                              className="flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-4"
+                            >
+                              <div className="flex items-start justify-between gap-3">
+                                <span
+                                  className={`min-w-0 truncate font-semibold ${wasReversed ? "text-slate-400 line-through" : "text-slate-900"}`}
+                                >
+                                  <span aria-hidden="true">
+                                    {isReversal
+                                      ? "↺"
+                                      : (CAT_ICON[e.category] ?? "•")}
+                                  </span>{" "}
+                                  {catLabel(e.category)}
+                                </span>
+                                <span
+                                  className={`shrink-0 font-bold whitespace-nowrap tabular-nums ${isReversal ? "text-emerald-700" : wasReversed ? "text-slate-400 line-through" : "text-slate-900"}`}
+                                >
+                                  {isReversal
+                                    ? `+${money(-e.amount)}`
+                                    : `−${money(e.amount)}`}
+                                </span>
+                              </div>
+                              {(e.notes || e.parent_company) && (
+                                <p className="mt-1 line-clamp-2 text-xs text-slate-500">
+                                  {[e.parent_company, e.notes]
+                                    .filter(Boolean)
+                                    .join(" · ")}
+                                </p>
+                              )}
+                              <div className="mt-auto flex items-center justify-between gap-2 pt-3 text-xs text-slate-400">
+                                <span>{e.expense_id}</span>
+                                {wasReversed ? (
+                                  <Badge tone="gray">Reversed</Badge>
+                                ) : (
+                                  write &&
+                                  !isReversal && (
+                                    <ReasonButton
+                                      action={reverseExpenseAction}
+                                      payload={{ expense_id: e.expense_id }}
+                                      label="Reverse"
+                                      title={`Reverse ${e.expense_id}`}
+                                      description="Adds a negative row. The original is kept."
+                                    />
+                                  )
+                                )}
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </section>
+                  ))}
+                </div>
+              }
+            />
+          </div>
           <Card title="By type">
             <BarList
               color="series-2"
